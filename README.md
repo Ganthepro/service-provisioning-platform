@@ -1,36 +1,102 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Provisioning Console
 
-## Getting Started
+Operator console for the service provisioning platform: microservices scaffolded
+from templates and shipped through Jenkins pipelines (`initialize` / `build` /
+`deploy` / `destroy` jobs).
 
-First, run the development server:
+Built with Next.js 16 (App Router), React 19, TypeScript and Tailwind v4.
+
+## Getting started
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Current state: UI only
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The console is complete, but it talks to **mock Route Handlers**, not the real
+NestJS API. Those handlers live under `app/api/(mock)/` and reproduce the real
+contract exactly — the same paginated envelope, the same `{ statusCode, message,
+path, timestamp }` error shape, the same query params and validation messages.
 
-## Learn More
+Switching to the real backend is a two-step change; no UI code is touched:
 
-To learn more about Next.js, take a look at the following resources:
+1. Point `NEXT_PUBLIC_API_BASE_URL` at the real service:
+   ```
+   NEXT_PUBLIC_API_BASE_URL=https://provisioning.internal/api
+   ```
+2. Delete `app/api/(mock)/` and `lib/mock/`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The `(mock)` folder is a route group, so its URLs are already `/api/jobs`,
+`/api/microservices`, … — identical to the real API's paths.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+The mock also stands in for the Jenkins status callback: a newly triggered job
+picks up a build number after ~4s and settles to `success` after ~11s, so the
+polling paths are exercised end to end.
 
-## Deploy on Vercel
+## Routes
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+| Route | Screen |
+|---|---|
+| `/` | Dashboard — status tiles, recent jobs, jobs by type, failures, template use |
+| `/microservices` | List with search, template filter, sort, pagination |
+| `/microservices/[id]` | Record + inline repo edit, job history, build/deploy/destroy |
+| `/jobs` | Unified list across all four types, with type/status chips and live polling |
+| `/jobs/[id]` | Per-type record, Jenkins link, poll banner, delete |
+| `/templates` | CRUD list |
+| `/users` | CRUD list; also the source for the acting-as picker |
+| `/initialize` | Full-page trigger form for `POST /api/jobs/initialize` |
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Architecture
+
+```
+app/
+  (console)/          route shells — Server Components that read searchParams
+  api/(mock)/         mock handlers reproducing the real API contract
+components/ui/        design-system primitives
+components/layout/    sidebar, page header, acting-as picker
+features/             one folder per domain (dashboard, jobs, microservices, …)
+lib/api/              typed client, resource methods, TanStack Query options
+lib/design/           status / job-type / environment token maps
+lib/mock/             fixtures, in-memory store, list semantics
+```
+
+**Data flow.** Each route is a Server Component that reads `searchParams`,
+prefetches on the server and hands the result to a client feature component as
+`initialData`. Those clients use TanStack Query, which gives per-view polling
+(`refetchInterval` while any row is `pending`/`running`, stopping once
+everything settles), cache invalidation after mutations, and in-flight submit
+states.
+
+**URL is the state.** Filters, sort and page live in `searchParams`, so every
+view is linkable, refreshable and back-button-correct. Client filter bars only
+*write* the URL (via `useRouter().replace()`); they never call
+`useSearchParams`, which would impose a Suspense boundary on every list screen.
+
+**Design tokens.** Every colour, radius, font and keyframe from the source
+design is declared once in `app/globals.css` under Tailwind v4's `@theme`. The
+status / job-type / environment colour maps are typed modules in `lib/design/`
+rather than inline styles at call sites.
+
+**Acting as.** The API has no session, but several DTOs need a `createdBy` /
+`triggeredBy` / `deployedBy` user id. The header carries an "acting as" picker
+sourced from `GET /api/users` and persisted to `localStorage`; forms read from
+it instead of asking for an ObjectId.
+
+## Development affordances
+
+- The sidebar's **List state** panel (development builds only) forces any list
+  screen into its loading, empty or error rendering via `?state=`.
+- `pnpm lint` — ESLint, including the React Compiler rules Next 16 ships.
+- `pnpm build` — production build; this is the gate that catches a missing
+  Suspense boundary around `useSearchParams`.
+
+## Out of scope
+
+Authentication, sessions and protected routes; the Jenkins status-callback
+endpoints (`PATCH /api/jobs/<type>/:id/status`, which Jenkins calls, not the
+browser); and real-time updates over WebSocket/SSE — the API exposes no push
+channel, so polling is the only option.
