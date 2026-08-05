@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
   DataGrid,
@@ -10,59 +9,42 @@ import {
 } from "@/components/ui/data-grid";
 import { SearchInput } from "@/components/ui/input";
 import { Pagination } from "@/components/ui/pagination";
-import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
-import { useTriggerModal } from "@/features/triggers/trigger-modal-provider";
-import { DEFAULT_PAGE_SIZE, queryKeys, userListOptions } from "@/lib/api/queries";
+import { openModal } from "@/lib/store/ui.store";
+import { useUsers } from "@/lib/hooks/use-users";
+import { searchUsers, USER_PAGE_SIZE } from "./query";
 import { usersApi } from "@/lib/api/resources";
-import type { SerializedApiError } from "@/lib/api/server";
-import type { Paginated, Role, UserResponseDto } from "@/lib/api/types";
+import { invalidateUsers } from "@/lib/store/user.store";
+import type { User } from "@/lib/api/types";
 import { initials } from "@/lib/format";
-import type { ListState, UserFilters } from "@/lib/search-params";
+import type { UserFilters } from "@/lib/search-params";
 import {
   useDebouncedValue,
   useFilterNavigation,
 } from "@/lib/use-filter-navigation";
 
-const COLUMNS = "minmax(170px,1.2fr) minmax(200px,1.5fr) 88px 116px";
-const MIN_WIDTH = 610;
+// The Role column is gone: the API exposes no role on UserResponseDto.
+const COLUMNS = "minmax(170px,1.2fr) minmax(200px,1.5fr) 116px";
+const MIN_WIDTH = 520;
 
 export function UsersView({
   filters,
-  listState,
-  initialData,
-  initialError,
 }: {
   filters: UserFilters;
-  listState: ListState;
-  initialData?: Paginated<UserResponseDto>;
-  initialError?: SerializedApiError;
 }) {
-  const queryClient = useQueryClient();
-  const { open } = useTriggerModal();
-  const navigate = useFilterNavigation("/users", filters, {
-    state: listState === "loaded" ? undefined : listState,
-  });
+  const open = openModal;
+  const navigate = useFilterNavigation("/users", filters);
   const [search, setSearch] = useDebouncedValue(filters.query, (query) =>
     navigate({ query }),
   );
 
-  const query = useQuery({
-    ...userListOptions({
-      query: filters.query || undefined,
-      role: filters.role || undefined,
-      page: filters.page,
-      limit: DEFAULT_PAGE_SIZE,
-      sort: "firstname",
-    }),
-    initialData,
+  const query = useUsers({
+    page: filters.page,
+    limit: USER_PAGE_SIZE,
+    sort: "firstname",
   });
   const page = query.data;
-
-  const showLoading = listState === "loading" || (query.isPending && !page);
-  const showError =
-    listState === "error" || Boolean(query.error) || Boolean(initialError && !page);
-  const showEmpty = listState === "empty" || page?.data.length === 0;
+  const rows = searchUsers(query.items, search);
 
   return (
     <div className="animate-[var(--animate-rise)]">
@@ -74,16 +56,6 @@ export function UsersView({
           aria-label="Search users"
           containerClassName="min-w-[240px] flex-1"
         />
-        <Select
-          ariaLabel="Filter by role"
-          value={filters.role}
-          onValueChange={(role) => navigate({ role: role as Role | "" })}
-          options={[
-            { value: "", label: "All roles" },
-            { value: "admin", label: "admin" },
-            { value: "user", label: "user" },
-          ]}
-        />
         <Button
           variant="primary"
           size="lg"
@@ -94,21 +66,18 @@ export function UsersView({
         </Button>
       </div>
 
-      {showLoading ? (
+      {query.isLoading ? (
         <ListSkeleton rows={5} />
-      ) : showError ? (
+      ) : query.isError ? (
         <ErrorState
-          status={initialError?.status ?? "502 Bad Gateway"}
+          status={query.error?.statusCode ?? "502 Bad Gateway"}
           messages={
-            initialError?.messages ?? [
-              "Could not reach the provisioning API.",
-              "connect ECONNREFUSED — check API_BASE_URL for this environment.",
-            ]
+            query.error?.messages ?? ["Could not reach the provisioning API."]
           }
-          path={initialError?.path ?? "GET /api/users"}
-          onRetry={() => void query.refetch()}
+          path={query.error?.path ?? "GET /api/users"}
+          onRetry={query.refetch}
         />
-      ) : showEmpty ? (
+      ) : rows.length === 0 ? (
         <EmptyState />
       ) : page ? (
         <>
@@ -116,10 +85,9 @@ export function UsersView({
             <DataGridHeader
               columns={COLUMNS}
               minWidth={MIN_WIDTH}
-              labels={["Name", "Email", "Role", ""]}
+              labels={["Name", "Email", ""]}
             />
-            {page.data.map((user) => {
-              const isAdmin = user.role === "admin";
+            {rows.map((user: User) => {
               return (
                 <DataGridRow
                   key={user._id}
@@ -131,47 +99,26 @@ export function UsersView({
                     <span
                       aria-hidden
                       className="flex size-7 flex-none items-center justify-center rounded-full text-[11.5px] font-bold"
-                      style={
-                        isAdmin
-                          ? {
-                              background: "rgb(139 92 246 / 0.2)",
-                              color: "var(--color-accent-soft)",
-                            }
-                          : {
-                              background: "rgb(255 255 255 / 0.07)",
-                              color: "var(--color-ink-2)",
-                            }
-                      }
+                      style={{
+                        background: "rgb(255 255 255 / 0.07)",
+                        color: "var(--color-ink-2)",
+                      }}
                     >
                       {initials(user)}
                     </span>
-                    <span className="overflow-hidden font-semibold text-ellipsis whitespace-nowrap">
-                      {user.firstname} {user.lastname}
+                    <span className="min-w-0">
+                      <span className="block overflow-hidden font-semibold text-ellipsis whitespace-nowrap">
+                        {user.firstname} {user.lastname}
+                      </span>
+                      <span className="font-mono text-ink-7 mt-[2px] block text-[10.5px]">
+                        {user._id}
+                      </span>
                     </span>
                   </div>
 
                   <Truncate className="text-ink-3 text-[12.5px]">
                     {user.email}
                   </Truncate>
-
-                  <div>
-                    <span
-                      className="font-mono rounded-[var(--radius-chip)] px-[7px] py-[3px] text-[11px] font-semibold"
-                      style={
-                        isAdmin
-                          ? {
-                              color: "var(--color-accent-soft)",
-                              background: "rgb(139 92 246 / 0.16)",
-                            }
-                          : {
-                              color: "var(--color-ink-4)",
-                              background: "rgb(255 255 255 / 0.06)",
-                            }
-                      }
-                    >
-                      {user.role ?? "user"}
-                    </span>
-                  </div>
 
                   <div className="flex justify-end gap-3">
                     <Button
@@ -193,10 +140,7 @@ export function UsersView({
                           endpoint: `DELETE /api/users/${user._id}`,
                           doneMessage: "User deleted",
                           action: () => usersApi.remove(user._id),
-                          onDone: () =>
-                            void queryClient.invalidateQueries({
-                              queryKey: queryKeys.users,
-                            }),
+                          onDone: invalidateUsers,
                         })
                       }
                     >
@@ -210,7 +154,7 @@ export function UsersView({
 
           <Pagination
             meta={page.meta}
-            rowCount={page.data.length}
+            rowCount={rows.length}
             onPageChange={(next) => navigate({ page: next })}
           />
         </>

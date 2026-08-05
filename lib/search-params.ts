@@ -1,4 +1,4 @@
-import type { Environment, JobStatus, JobType, Role } from "@/lib/api/types";
+import type { Environment, JobStatus, JobType } from "@/lib/api/types";
 import { JOB_TYPES } from "@/lib/design/job-type";
 import { JOB_STATUSES } from "@/lib/design/status";
 
@@ -10,10 +10,6 @@ import { JOB_STATUSES } from "@/lib/design/status";
  */
 
 export type RawSearchParams = Record<string, string | string[] | undefined>;
-
-/** The dev-only preview of the states every list has to handle. */
-export type ListState = "loaded" | "loading" | "empty" | "error";
-const LIST_STATES: ListState[] = ["loaded", "loading", "empty", "error"];
 
 function first(value: string | string[] | undefined): string {
   if (Array.isArray(value)) return value[0] ?? "";
@@ -33,10 +29,6 @@ function pageNumber(value: string | string[] | undefined): number {
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
 }
 
-export function listState(params: RawSearchParams): ListState {
-  return oneOf(params.state, LIST_STATES) ?? "loaded";
-}
-
 /* ------------------------------------------------------------------ */
 /* Per-screen parsers                                                  */
 /* ------------------------------------------------------------------ */
@@ -54,7 +46,7 @@ export function microserviceFilters(
   return {
     query: first(params.query),
     template: first(params.template),
-    sort: first(params.sort) || "-createdAt",
+    sort: first(params.sort) || "name",
     page: pageNumber(params.page),
   };
 }
@@ -93,16 +85,12 @@ export function templateFilters(params: RawSearchParams): TemplateFilters {
 
 export interface UserFilters {
   query: string;
-  role: Role | "";
   page: number;
 }
 
+/** No role filter: the API exposes no `role` and `?role=` returns 0 rows. */
 export function userFilters(params: RawSearchParams): UserFilters {
-  return {
-    query: first(params.query),
-    role: oneOf<Role>(params.role, ["admin", "user"]) ?? "",
-    page: pageNumber(params.page),
-  };
+  return { query: first(params.query), page: pageNumber(params.page) };
 }
 
 /* ------------------------------------------------------------------ */

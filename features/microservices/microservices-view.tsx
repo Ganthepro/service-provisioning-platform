@@ -1,9 +1,8 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { EnvironmentDot } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/badge";
 import {
   DataGrid,
   DataGridHeader,
@@ -15,81 +14,56 @@ import { Pagination } from "@/components/ui/pagination";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
+import { useJobs } from "@/lib/hooks/use-jobs";
+import { useMicroservices } from "@/lib/hooks/use-microservices";
 import {
-  jobListOptions,
-  microserviceListOptions,
-  templateLookupOptions,
-  userLookupOptions,
-} from "@/lib/api/queries";
-import type {
-  DeployJobDto,
-  MicroserviceResponseDto,
-  Paginated,
-} from "@/lib/api/types";
-import type { SerializedApiError } from "@/lib/api/server";
+  TEMPLATE_LOOKUP_QUERY,
+  useTemplates,
+} from "@/lib/hooks/use-templates";
+import { USER_LOOKUP_QUERY, useUsers } from "@/lib/hooks/use-users";
 import { userLabel } from "@/lib/format";
-import type { ListState, MicroserviceFilters } from "@/lib/search-params";
+import type { MicroserviceFilters } from "@/lib/search-params";
 import {
   useDebouncedValue,
   useFilterNavigation,
 } from "@/lib/use-filter-navigation";
-import { toMicroserviceQuery } from "./query";
+import { searchMicroservices, toMicroserviceQuery } from "./query";
 
 const COLUMNS =
   "minmax(150px,1.3fr) minmax(130px,1.2fr) minmax(110px,.9fr) minmax(140px,1.3fr) 92px 26px";
 const MIN_WIDTH = 708;
 
+// The DTO carries no createdAt, so there is nothing to order by but the name.
 const SORT_OPTIONS = [
-  { value: "-createdAt", label: "Newest first" },
-  { value: "createdAt", label: "Oldest first" },
   { value: "name", label: "Name A–Z" },
   { value: "-name", label: "Name Z–A" },
 ];
 
 export function MicroservicesView({
   filters,
-  listState,
-  initialData,
-  initialError,
 }: {
   filters: MicroserviceFilters;
-  listState: ListState;
-  initialData?: Paginated<MicroserviceResponseDto>;
-  initialError?: SerializedApiError;
 }) {
   const router = useRouter();
-  const navigate = useFilterNavigation("/microservices", filters, {
-    state: listState === "loaded" ? undefined : listState,
-  });
+  const navigate = useFilterNavigation("/microservices", filters);
   const [search, setSearch] = useDebouncedValue(filters.query, (query) =>
     navigate({ query }),
   );
 
-  const templates = useQuery(templateLookupOptions());
-  const users = useQuery(userLookupOptions());
+  const templates = useTemplates(TEMPLATE_LOOKUP_QUERY);
+  const users = useUsers(USER_LOOKUP_QUERY);
 
-  const query = useQuery({
-    ...microserviceListOptions(toMicroserviceQuery(filters)),
-    initialData,
-  });
+  const query = useMicroservices(toMicroserviceQuery(filters));
   const page = query.data;
+  const rows = searchMicroservices(query.items, search);
 
-  // `lastDeploy` is a job id, so resolve the deploy jobs in one extra read
-  // rather than one request per row.
-  const deploys = useQuery({
-    ...jobListOptions({ type: "deploy", limit: 100, sort: "-createdAt" }),
-    enabled: (page?.data.length ?? 0) > 0,
-  });
-  const deployById = new Map(
-    (deploys.data?.data ?? [])
-      .filter((job): job is DeployJobDto => job.type === "deploy")
-      .map((job) => [job._id, job]),
+  // `lastDeploy` is a job id. Resolving it gives the deploy's status and age,
+  // but not its environment or version: GET /api/jobs returns neither.
+  const deploys = useJobs(
+    rows.length > 0 ? { type: "deploy", limit: 100, sort: "-createdAt" } : null,
+    { poll: false },
   );
-
-  const showLoading = listState === "loading" || (query.isPending && !page);
-  const showError =
-    listState === "error" || Boolean(query.error) || Boolean(initialError && !page);
-  const showEmpty = listState === "empty" || page?.data.length === 0;
+  const deployById = new Map(deploys.items.map((job) => [job._id, job]));
 
   return (
     <div className="animate-[var(--animate-rise)]">
@@ -97,7 +71,7 @@ export function MicroservicesView({
         <SearchInput
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search microservices by name"
+          placeholder="Filter by name or template"
           aria-label="Search microservices"
           containerClassName="min-w-[240px] flex-1"
         />
@@ -107,7 +81,7 @@ export function MicroservicesView({
           onValueChange={(template) => navigate({ template })}
           options={[
             { value: "", label: "All templates" },
-            ...(templates.data?.data ?? []).map((t) => ({
+            ...templates.items.map((t) => ({
               value: t._id,
               label: t.name,
             })),
@@ -121,21 +95,18 @@ export function MicroservicesView({
         />
       </div>
 
-      {showLoading ? (
+      {query.isLoading ? (
         <ListSkeleton rows={7} />
-      ) : showError ? (
+      ) : query.isError ? (
         <ErrorState
-          status={initialError?.status ?? "502 Bad Gateway"}
+          status={query.error?.statusCode ?? "502 Bad Gateway"}
           messages={
-            initialError?.messages ?? [
-              "Could not reach the provisioning API.",
-              "connect ECONNREFUSED — check API_BASE_URL for this environment.",
-            ]
+            query.error?.messages ?? ["Could not reach the provisioning API."]
           }
-          path={initialError?.path ?? "GET /api/microservices"}
-          onRetry={() => void query.refetch()}
+          path={query.error?.path ?? "GET /api/microservices"}
+          onRetry={query.refetch}
         />
-      ) : showEmpty ? (
+      ) : rows.length === 0 ? (
         <EmptyState />
       ) : page ? (
         <>
@@ -152,7 +123,7 @@ export function MicroservicesView({
                 "",
               ]}
             />
-            {page.data.map((service) => {
+            {rows.map((service) => {
               const deploy = service.lastDeploy
                 ? deployById.get(service.lastDeploy)
                 : undefined;
@@ -181,18 +152,19 @@ export function MicroservicesView({
                   </Truncate>
 
                   <Truncate className="text-ink-2 text-[12.5px]">
-                    {userLabel(service.createdBy, users.data?.data ?? [])}
+                    {userLabel(service.createdBy, users.items)}
                   </Truncate>
 
                   <div className="min-w-0">
                     {deploy ? (
                       <>
+                        {/* Status and age only: GET /api/jobs returns neither
+                            the environment nor the version. */}
                         <div className="flex items-center gap-[7px] text-[12.5px]">
-                          <EnvironmentDot env={deploy.targetEnv} />
-                          <span className="text-ink-2">{deploy.targetEnv}</span>
-                          <span className="font-mono text-ink-1 text-xs">
-                            {deploy.version}
-                          </span>
+                          <StatusBadge
+                            status={deploy.status}
+                            className="text-[11px]"
+                          />
                         </div>
                         <RelativeTime
                           iso={deploy.createdAt}
@@ -219,7 +191,7 @@ export function MicroservicesView({
 
           <Pagination
             meta={page.meta}
-            rowCount={page.data.length}
+            rowCount={rows.length}
             onPageChange={(next) => navigate({ page: next })}
           />
         </>

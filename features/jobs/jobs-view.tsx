@@ -1,52 +1,51 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { JobTypeBadge, StatusBadge } from "@/components/ui/badge";
-import {
-  DataGrid,
-  DataGridHeader,
-  DataGridRow,
-  Truncate,
-} from "@/components/ui/data-grid";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DataGrid, DataGridHeader, DataGridRow } from "@/components/ui/data-grid";
 import { SearchInput } from "@/components/ui/input";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { RelativeTime } from "@/components/ui/relative-time";
+import { useJobs } from "@/lib/hooks/use-jobs";
 import {
-  countLiveJobs,
-  jobListOptions,
-  microserviceLookupOptions,
-  POLL_INTERVAL_MS,
-  templateLookupOptions,
-  userLookupOptions,
-} from "@/lib/api/queries";
-import type {
-  JobResponseDto,
-  JobStatus,
-  JobType,
-  Paginated,
-} from "@/lib/api/types";
+  MICROSERVICE_LOOKUP_QUERY,
+  useMicroservices,
+} from "@/lib/hooks/use-microservices";
+import { jobsApi } from "@/lib/api/resources";
+import { invalidateJobs } from "@/lib/store/job.store";
+import { openModal } from "@/lib/store/ui.store";
+import type { JobStatus, JobType } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { JOB_TYPES, jobTypeToken } from "@/lib/design/job-type";
 import {
   isLiveStatus,
   JOB_STATUSES,
+  POLL_INTERVAL_MS,
   statusToken,
 } from "@/lib/design/status";
-import { buildLabel, jobDetail, userLabel } from "@/lib/format";
-import type { SerializedApiError } from "@/lib/api/server";
+import { buildLabel, hasBuildNumber } from "@/lib/format";
 import type { JobFilters } from "@/lib/search-params";
-import type { ListState } from "@/lib/search-params";
 import { useDebouncedValue, useFilterNavigation } from "@/lib/use-filter-navigation";
 import { PollIndicator } from "./poll-indicator";
-import { toJobQuery } from "./query";
+import { searchJobs, toJobQuery } from "./query";
 
+// Selection, then one column per `JobResponseDto` field: type, serviceName
+// (with `_id` beneath), status, buildNumber, createdAt, jobUrl. There is no
+// Detail or Triggered-by column — the DTO carries neither, so both could only
+// ever render a placeholder. See docs/api-notes.md.
 const COLUMNS =
-  "88px minmax(130px,1.1fr) minmax(140px,1.2fr) 112px 62px minmax(110px,.9fr) minmax(88px,.8fr)";
-const MIN_WIDTH = 790;
+  "28px 88px minmax(180px,1.6fr) 112px 62px minmax(96px,.8fr) 58px";
+const MIN_WIDTH = 696;
+
+/** Frozen so "nothing selected" is one identity, not a new Set per render. */
+const NO_SELECTION: ReadonlySet<string> = new Set();
 
 const SORT_OPTIONS = [
   { value: "-createdAt", label: "Newest first" },
@@ -57,36 +56,79 @@ const SORT_OPTIONS = [
 
 export function JobsView({
   filters,
-  listState,
-  initialData,
-  initialError,
 }: {
   filters: JobFilters;
-  listState: ListState;
-  initialData?: Paginated<JobResponseDto>;
-  initialError?: SerializedApiError;
 }) {
   const router = useRouter();
-  const navigate = useFilterNavigation("/jobs", filters, {
-    state: listState === "loaded" ? undefined : listState,
-  });
+  const navigate = useFilterNavigation("/jobs", filters);
   const [search, setSearch] = useDebouncedValue(filters.query, (query) =>
     navigate({ query }),
   );
 
-  const services = useQuery(microserviceLookupOptions());
-  const users = useQuery(userLookupOptions());
-  const templates = useQuery(templateLookupOptions());
-
-  const query = useQuery({
-    ...jobListOptions(toJobQuery(filters)),
-    initialData,
-    // A prefetch failure must not be cached as a successful empty page.
-    enabled: true,
-  });
-
+  const services = useMicroservices(MICROSERVICE_LOOKUP_QUERY);
+  const query = useJobs(toJobQuery(filters));
   const page = query.data;
-  const liveCount = countLiveJobs(page);
+  // Server-side free-text search returns 0 rows for every value, so the page
+  // is sized to hold the whole collection and filtered here instead.
+  const rows = searchJobs(query.items, search);
+  const liveCount = query.pollingCount;
+
+  const [selectedIds, setSelectedIds] =
+    useState<ReadonlySet<string>>(NO_SELECTION);
+  // Intersected with what is on screen rather than reset when the filters or
+  // the page change: a reset would need an effect, and this repo's ESLint has
+  // `set-state-in-effect` as an error. It also means a deleted row leaves the
+  // selection on its own, as soon as the refetched list no longer contains it.
+  const selected = rows.filter((job) => selectedIds.has(job._id));
+  const allSelected = rows.length > 0 && selected.length === rows.length;
+
+  const toggle = (id: string) =>
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  const toggleAll = () =>
+    setSelectedIds(
+      allSelected ? NO_SELECTION : new Set(rows.map((job) => job._id)),
+    );
+
+  const clearSelection = () => setSelectedIds(NO_SELECTION);
+
+  const confirmDelete = () => {
+    const targets = selected;
+    const count = targets.length;
+    openModal({
+      kind: "confirm",
+      title: count === 1 ? "Delete job record" : `Delete ${count} job records`,
+      description:
+        "Removes the audit records only. Nothing is torn down in Jenkins.",
+      body:
+        count === 1
+          ? `This deletes the ${targets[0].type} record for ${targets[0].serviceName}. The Jenkins build history is untouched.`
+          : `This deletes ${count} job records across ${new Set(targets.map((job) => job.serviceName)).size} service(s). The Jenkins build history is untouched.`,
+      endpoint: `DELETE /api/jobs/:id × ${count}`,
+      confirmLabel: count === 1 ? "Delete" : `Delete ${count}`,
+      doneMessage:
+        count === 1 ? "Job record deleted" : `${count} job records deleted`,
+      action: async () => {
+        const results = await Promise.allSettled(
+          targets.map((job) => jobsApi.remove(job._id)),
+        );
+        // Refetch either way: a partial failure still deleted the rest, and
+        // the list has to stop showing them.
+        invalidateJobs();
+        const failed = results.filter((r) => r.status === "rejected").length;
+        if (failed > 0) {
+          throw new Error(
+            `${failed} of ${count} records could not be deleted. The others were removed.`,
+          );
+        }
+      },
+      onDone: clearSelection,
+    });
+  };
 
   const chips = (
     <div className="mb-4 flex flex-wrap items-center gap-[18px]">
@@ -119,7 +161,7 @@ export function JobsView({
         <SearchInput
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by service name or version"
+          placeholder="Filter by service, type or status"
           aria-label="Search jobs"
           containerClassName="min-w-[220px] flex-1"
         />
@@ -129,8 +171,10 @@ export function JobsView({
           onValueChange={(service) => navigate({ service })}
           options={[
             { value: "", label: "All services" },
-            ...(services.data?.data ?? []).map((s) => ({
-              value: s._id,
+            // Value is the *name*: `?service=<id>` returns 0 rows, the API
+            // filters jobs by `serviceName`.
+            ...services.items.map((s) => ({
+              value: s.name,
               label: s.name,
             })),
           ]}
@@ -146,55 +190,69 @@ export function JobsView({
     </>
   );
 
-  // The dev list-state switcher forces the shared states without breaking the
-  // API; otherwise they follow the real query.
-  const showLoading = listState === "loading" || (query.isPending && !page);
-  const showError = listState === "error" || Boolean(query.error) || Boolean(initialError && !page);
-  const showEmpty = listState === "empty" || page?.data.length === 0;
-
   return (
     <div className="animate-[var(--animate-rise)]">
       {controls}
 
-      {showLoading ? (
+      {query.isLoading ? (
         <ListSkeleton />
-      ) : showError ? (
+      ) : query.isError ? (
         <ErrorState
-          status={initialError?.status ?? "502 Bad Gateway"}
+          status={query.error?.statusCode ?? "502 Bad Gateway"}
           messages={
-            initialError?.messages ?? [
-              "Could not reach the provisioning API.",
-              "connect ECONNREFUSED — check API_BASE_URL for this environment.",
-            ]
+            query.error?.messages ?? ["Could not reach the provisioning API."]
           }
-          path={initialError?.path ?? "GET /api/jobs"}
-          onRetry={() => void query.refetch()}
+          path={query.error?.path ?? "GET /api/jobs"}
+          onRetry={query.refetch}
         />
-      ) : showEmpty ? (
+      ) : rows.length === 0 ? (
         <EmptyState />
       ) : page ? (
         <>
+          {selected.length > 0 ? (
+            <div
+              aria-live="polite"
+              className="border-accent/24 bg-accent/9 mb-3 flex flex-wrap items-center gap-3 rounded-[var(--radius-field-lg)] border px-[14px] py-[10px]"
+            >
+              <span className="text-accent-soft text-[12.5px] font-semibold">
+                {selected.length} selected
+              </span>
+              <Button variant="danger" size="sm" onClick={confirmDelete}>
+                Delete records
+              </Button>
+              <Button variant="ghost" size="sm" onClick={clearSelection}>
+                Clear
+              </Button>
+            </div>
+          ) : null}
+
           <DataGrid>
             <DataGridHeader
               columns={COLUMNS}
               minWidth={MIN_WIDTH}
               labels={[
+                <Checkbox
+                  key="select-all"
+                  checked={allSelected}
+                  indeterminate={selected.length > 0 && !allSelected}
+                  onCheckedChange={toggleAll}
+                  label={
+                    allSelected
+                      ? "Clear selection"
+                      : `Select all ${rows.length} jobs`
+                  }
+                />,
                 "Type",
                 "Service",
-                "Detail",
                 "Status",
                 "Build",
-                "Triggered by",
                 "Created",
+                "",
               ]}
             />
-            {page.data.map((job) => {
+            {rows.map((job) => {
               const live = isLiveStatus(job.status);
-              const templateName =
-                job.type === "initialize"
-                  ? (templates.data?.data.find((t) => t._id === job.template)
-                      ?.name ?? null)
-                  : null;
+              const isSelected = selectedIds.has(job._id);
 
               return (
                 <DataGridRow
@@ -202,30 +260,59 @@ export function JobsView({
                   columns={COLUMNS}
                   minWidth={MIN_WIDTH}
                   onClick={() => router.push(`/jobs/${job._id}` as Route)}
-                  className={cn("text-[12.5px]", live && "bg-accent/4")}
+                  containsControls
+                  className={cn(
+                    "text-[12.5px]",
+                    live && "bg-accent/4",
+                    isSelected && "bg-accent/12",
+                  )}
                 >
+                  <Checkbox
+                    checked={isSelected}
+                    onCheckedChange={() => toggle(job._id)}
+                    label={`Select the ${job.type} job for ${job.serviceName}`}
+                  />
                   <div>
                     <JobTypeBadge type={job.type} />
                   </div>
-                  <Truncate className="font-mono text-ink text-xs">
-                    {job.serviceName}
-                  </Truncate>
-                  <Truncate className="text-ink-3">
-                    {jobDetail(job, templateName)}
-                  </Truncate>
+                  <div className="min-w-0">
+                    {/* The row is a div now that it holds a checkbox, so this
+                        link is what keyboard users tab to. */}
+                    <Link
+                      href={`/jobs/${job._id}` as Route}
+                      onClick={(e) => e.stopPropagation()}
+                      className="font-mono text-ink block overflow-hidden text-xs text-ellipsis whitespace-nowrap hover:underline"
+                    >
+                      {job.serviceName}
+                    </Link>
+                    <div className="font-mono text-ink-7 mt-[2px] text-[10.5px]">
+                      {job._id}
+                    </div>
+                  </div>
                   <div>
                     <StatusBadge status={job.status} className="text-[11px]" />
                   </div>
                   <div className="font-mono text-ink-3 text-[11.5px]">
                     {buildLabel(job)}
                   </div>
-                  <Truncate className="text-ink-2">
-                    {userLabel(job.triggeredBy, users.data?.data ?? [])}
-                  </Truncate>
                   <RelativeTime
                     iso={job.createdAt}
                     className="text-ink-4 block"
                   />
+                  <div>
+                    {/* jobUrl only resolves once Jenkins has queued the build. */}
+                    {hasBuildNumber(job) && job.jobUrl ? (
+                      <a
+                        href={job.jobUrl}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        onClick={(e) => e.stopPropagation()}
+                        className="text-accent-soft hover:text-accent-soft-hover text-[11.5px] font-semibold"
+                      >
+                        Build ↗
+                      </a>
+                    ) : null}
+                  </div>
                 </DataGridRow>
               );
             })}
@@ -233,7 +320,7 @@ export function JobsView({
 
           <Pagination
             meta={page.meta}
-            rowCount={page.data.length}
+            rowCount={rows.length}
             onPageChange={(next) => navigate({ page: next })}
           />
         </>

@@ -1,21 +1,22 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense } from "react";
-import {
-  jobCountOptions,
-  microserviceLookupOptions,
-  templateLookupOptions,
-  userLookupOptions,
-} from "@/lib/api/queries";
 import { API_BASE_URL } from "@/lib/api/client";
+import { useJobs } from "@/lib/hooks/use-jobs";
+import {
+  MICROSERVICE_LOOKUP_QUERY,
+  useMicroservices,
+} from "@/lib/hooks/use-microservices";
+import {
+  TEMPLATE_LOOKUP_QUERY,
+  useTemplates,
+} from "@/lib/hooks/use-templates";
+import { USER_LOOKUP_QUERY, useUsers } from "@/lib/hooks/use-users";
 import { cn } from "@/lib/cn";
 import { jobTypeToken } from "@/lib/design/job-type";
-import { useTriggerModal } from "@/features/triggers/trigger-modal-provider";
-import { ListStateSwitcher } from "./list-state-switcher";
+import { useUiStore } from "@/lib/store/ui.store";
 
 interface NavItem {
   href: Route;
@@ -28,12 +29,13 @@ interface NavItem {
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { open } = useTriggerModal();
+  const open = useUiStore((state) => state.openModal);
 
-  const services = useQuery(microserviceLookupOptions());
-  const jobs = useQuery(jobCountOptions());
-  const templates = useQuery(templateLookupOptions());
-  const users = useQuery(userLookupOptions());
+  const services = useMicroservices(MICROSERVICE_LOOKUP_QUERY);
+  // `poll: false` — a count must never start a polling timer.
+  const jobs = useJobs({ limit: 1 }, { poll: false });
+  const templates = useTemplates(TEMPLATE_LOOKUP_QUERY);
+  const users = useUsers(USER_LOOKUP_QUERY);
 
   const navItems: NavItem[] = [
     {
@@ -46,28 +48,28 @@ export function Sidebar() {
       href: "/microservices",
       label: "Microservices",
       dot: "var(--color-info)",
-      count: services.data?.meta.total,
+      count: services.meta?.total,
       match: (p) => p.startsWith("/microservices"),
     },
     {
       href: "/jobs",
       label: "Jobs",
       dot: "var(--color-success)",
-      count: jobs.data?.meta.total,
+      count: jobs.meta?.total,
       match: (p) => p.startsWith("/jobs"),
     },
     {
       href: "/templates",
       label: "Templates",
       dot: "var(--color-pending)",
-      count: templates.data?.meta.total,
+      count: templates.meta?.total,
       match: (p) => p.startsWith("/templates"),
     },
     {
       href: "/users",
       label: "Users",
       dot: "var(--color-env-prod)",
-      count: users.data?.meta.total,
+      count: users.meta?.total,
       match: (p) => p.startsWith("/users"),
     },
   ];
@@ -150,12 +152,7 @@ export function Sidebar() {
       </div>
 
       <div className="mt-auto p-[14px]">
-        {process.env.NODE_ENV !== "production" ? (
-          <Suspense fallback={null}>
-            <ListStateSwitcher />
-          </Suspense>
-        ) : null}
-        <div className="font-mono text-ink-7 mt-[11px] text-[10.5px] break-all">
+        <div className="font-mono text-ink-7 text-[10.5px] break-all">
           {API_BASE_URL}
         </div>
       </div>

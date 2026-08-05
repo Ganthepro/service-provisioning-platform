@@ -1,7 +1,7 @@
 "use client";
 
 import { Select } from "@/components/ui/select";
-import { useActingAs } from "@/lib/acting-as";
+import { useActingAs } from "@/lib/hooks/use-acting-as";
 
 /**
  * The API has no session, so forms that need a `createdBy` / `triggeredBy` /

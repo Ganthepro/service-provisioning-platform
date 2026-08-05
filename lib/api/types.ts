@@ -1,14 +1,19 @@
 /**
  * The provisioning API contract.
  *
- * Transcribed from `uploads/frontend-build-prompt.md` in the Claude Design
- * project. Ids are Mongo ObjectId strings (24 hex chars) everywhere.
+ * Transcribed from the OpenAPI document at
+ * `https://platform-api-dev.ce-saig.net/docs-json` and **corrected against the
+ * live API**, which the spec does not describe accurately in a few places.
+ * Every deviation is recorded in `docs/api-notes.md` with the curl that proved
+ * it. Ids are Mongo ObjectId strings (24 hex chars) everywhere.
  */
 
-export type Role = "admin" | "user";
 export type JobStatus = "pending" | "running" | "success" | "failure";
 export type Environment = "dev" | "prod" | "staging";
 export type JobType = "deploy" | "build" | "initialize" | "destroy";
+
+/** 24 hex characters. Not enforced by the type, but by the Yup schemas. */
+export type ObjectId = string;
 
 /* ------------------------------------------------------------------ */
 /* Pagination                                                          */
@@ -28,20 +33,28 @@ export interface Paginated<T> {
   meta: PageMeta;
 }
 
-/** Query params every list endpoint accepts. */
+/**
+ * Query params every list endpoint accepts.
+ *
+ * `query` is deliberately absent: the free-text search is broken server-side
+ * and returns 0 rows on every resource for every value, including exact
+ * matches. Search is done client-side — see `docs/api-notes.md`.
+ */
 export interface PaginationQuery {
-  /** Free-text search, lowercased server-side. */
-  query?: string;
   page?: number;
   limit?: number;
   /** Mongo-style sort string, e.g. `name` or `-createdAt`. */
   sort?: string;
 }
 
-/** The error envelope every failing request returns. */
-export interface ApiErrorBody {
+/**
+ * The error envelope every failing request returns.
+ *
+ * The spec declares `message: string`, but 400 responses return an array — and
+ * often several entries for the same field. `ApiError` normalises both.
+ */
+export interface ErrorResponse {
   statusCode: number;
-  /** A string, or an array when several fields fail validation at once. */
   message: string | string[];
   path: string;
   timestamp: string;
@@ -51,46 +64,45 @@ export interface ApiErrorBody {
 /* Users                                                               */
 /* ------------------------------------------------------------------ */
 
-export interface UserResponseDto {
-  _id: string;
+/** Note: the API exposes no `role`, despite `GET /api/users` taking one. */
+export interface User {
+  _id: ObjectId;
   email: string;
   firstname: string;
   lastname: string;
-  /** Present on fixtures and used for the role filter; never a password. */
-  role?: Role;
 }
 
-export interface CreateUserDto {
+export interface CreateUserRequest {
   email: string;
   password: string;
   firstname: string;
   lastname: string;
 }
 
-export type UpdateUserDto = Partial<CreateUserDto>;
+export type UpdateUserRequest = Partial<CreateUserRequest>;
 
-export interface UserQuery extends PaginationQuery {
-  role?: Role;
-}
+/** `role` is omitted: the filter returns 0 rows and the DTO carries no role. */
+export type UserListQuery = PaginationQuery;
 
 /* ------------------------------------------------------------------ */
 /* Templates                                                           */
 /* ------------------------------------------------------------------ */
 
-export interface TemplateResponseDto {
-  _id: string;
+export interface Template {
+  _id: ObjectId;
   name: string;
   repositoryUrl: string;
 }
 
-export interface CreateTemplateDto {
+export interface CreateTemplateRequest {
   name: string;
   repositoryUrl: string;
 }
 
-export type UpdateTemplateDto = Partial<CreateTemplateDto>;
+export type UpdateTemplateRequest = Partial<CreateTemplateRequest>;
 
-export interface TemplateQuery extends PaginationQuery {
+export interface TemplateListQuery extends PaginationQuery {
+  /** Exact match only — partial names return 0 rows. */
   name?: string;
 }
 
@@ -98,136 +110,159 @@ export interface TemplateQuery extends PaginationQuery {
 /* Microservices                                                       */
 /* ------------------------------------------------------------------ */
 
-export interface MicroserviceResponseDto {
-  _id: string;
+/**
+ * No `createdAt` and no template id — the API resolves `template` to the
+ * template's **name** and returns nothing else about it.
+ */
+export interface Microservice {
+  _id: ObjectId;
   name: string;
-  /** User id — the API does not populate it. */
-  createdBy: string;
-  /** Job id of the most recent successful deploy, if any. */
-  lastDeploy?: string | null;
+  /** User id; the API does not populate it. */
+  createdBy: ObjectId;
+  /** Job id of the most recent deploy, if any. */
+  lastDeploy?: ObjectId;
   /** Already resolved to a name by the API — not an id. */
   template: string;
-  /** Template id. Not in the documented DTO but present on fixtures. */
-  templateId?: string;
-  sourceRepoUrl?: string | null;
-  configRepoUrl?: string | null;
-  createdAt?: string;
+  sourceRepoUrl?: string;
+  configRepoUrl?: string;
 }
 
-export interface CreateMicroserviceDto {
+export interface CreateMicroserviceRequest {
   name: string;
-  /** User id. */
-  createdBy: string;
-  /** Template id. */
-  template: string;
+  createdBy: ObjectId;
+  /** Template **id**, even though the response returns the name. */
+  template: ObjectId;
 }
 
-/** The update route takes both URLs together, and is keyed by name. */
-export interface UpdateMicroserviceDto {
+/** The update route requires both URLs together, and is keyed by name. */
+export interface UpdateMicroserviceRequest {
   sourceRepoUrl: string;
   configRepoUrl: string;
 }
 
-export interface MicroserviceQuery extends PaginationQuery {
+export interface MicroserviceListQuery extends PaginationQuery {
+  /** Exact match only — partial names return 0 rows. */
   name?: string;
-  createdBy?: string;
-  template?: string;
+  createdBy?: ObjectId;
+  /** Template **id**; sending a name is rejected with "must be a mongodb id". */
+  template?: ObjectId;
 }
 
 /* ------------------------------------------------------------------ */
 /* Jobs                                                                */
 /* ------------------------------------------------------------------ */
 
-/** Fields present on every job regardless of type. */
-export interface JobBase {
-  _id: string;
+/**
+ * Everything `GET /api/jobs` and `GET /api/jobs/:id` return — and nothing more.
+ *
+ * This is the important one. The per-type fields (`service`, `triggeredBy`,
+ * `targetEnv`, `version`, `branch`, `digest`, `template`) are returned **only**
+ * by the `POST /api/jobs/{type}` trigger endpoints; see `TriggeredJob`. Typing
+ * the GET response as the full union is what previously made the UI render
+ * `undefined` in the Detail and Triggered-by columns — both since removed,
+ * along with every other cell that could only ever be empty.
+ */
+export interface JobSummary {
+  _id: ObjectId;
+  type: JobType;
   status: JobStatus;
   serviceName: string;
-  buildNumber?: number | null;
+  /** Absent until Jenkins queues the build. */
+  buildNumber?: number;
   createdAt: string;
-  /** Link straight to the Jenkins build. Only usable once buildNumber lands. */
-  jobUrl?: string;
+  jobUrl: string;
 }
 
-export interface DeployJobDto extends JobBase {
-  type: "deploy";
+/** Only ever produced by a trigger response. Never by a GET. */
+export type TriggeredJob =
+  | (JobSummary & {
+      type: "deploy";
+      service: ObjectId;
+      triggeredBy: ObjectId;
+      targetEnv: Environment;
+      version: string;
+      digest: string;
+    })
+  | (JobSummary & {
+      type: "build";
+      service: ObjectId;
+      version: string;
+      branch: string;
+    })
+  | (JobSummary & {
+      type: "initialize";
+      service: ObjectId;
+      triggeredBy: ObjectId;
+      /** Template id. */
+      template: ObjectId;
+    })
+  | (JobSummary & { type: "destroy" });
+
+/**
+ * A job as the UI knows it: always the GET fields, plus whatever the trigger
+ * response contributed for a job this session created.
+ *
+ * The extras are spelled out rather than derived from `TriggeredJob`, because
+ * `Omit` over a union keeps only the keys every member shares — and `destroy`
+ * has no extras, so the derived version silently collapses to `JobSummary`.
+ * Every field here is optional by construction: none of them survives a GET.
+ */
+export interface JobView extends JobSummary {
   /** Microservice id. */
-  service: string | null;
+  service?: ObjectId;
   /** User id. */
-  triggeredBy?: string | null;
-  targetEnv: Environment;
-  version: string;
-  digest: string;
-}
-
-export interface BuildJobDto extends JobBase {
-  type: "build";
-  service: string | null;
-  triggeredBy?: string | null;
-  version: string;
-  branch: string;
-}
-
-export interface InitializeJobDto extends JobBase {
-  type: "initialize";
-  service: string | null;
-  triggeredBy?: string | null;
-  /** Template id. */
-  template: string;
-}
-
-export interface DestroyJobDto extends JobBase {
-  type: "destroy";
-  /** Destroy jobs keep no microservice reference. */
-  service: null;
-  triggeredBy?: string | null;
-}
-
-/** Discriminated on `type`, so per-type fields narrow correctly. */
-export type JobResponseDto =
-  | DeployJobDto
-  | BuildJobDto
-  | InitializeJobDto
-  | DestroyJobDto;
-
-export interface JobQuery extends PaginationQuery {
-  type?: JobType;
+  triggeredBy?: ObjectId;
   targetEnv?: Environment;
-  status?: JobStatus;
-  serviceName?: string;
-  /** Microservice id. */
-  service?: string;
-  /** User id. */
-  triggeredBy?: string;
   version?: string;
+  branch?: string;
+  digest?: string;
+  /** Template id. */
+  template?: ObjectId;
+}
+
+/**
+ * Only the filters that actually work.
+ *
+ * Deliberately absent, all verified to return 0 rows against the live API:
+ *   query        free-text search, broken on every resource
+ *   service      filtering jobs by microservice id — use `serviceName`
+ *   triggeredBy  not stored on the job record
+ *   version      not on the base job record
+ */
+export interface JobListQuery extends PaginationQuery {
+  type?: JobType;
+  status?: JobStatus;
+  targetEnv?: Environment;
+  /** Exact match only — partial names return 0 rows. */
+  serviceName?: string;
   buildNumber?: number;
 }
 
 /* Trigger payloads — one per job type. */
 
-export interface TriggerDeployDto {
+export interface CreateDeployJobRequest {
   targetEnv: Environment;
   /** User id. */
-  deployedBy: string;
+  deployedBy: ObjectId;
   /** Microservice id. */
-  service: string;
+  service: ObjectId;
   version: string;
   digest: string;
 }
 
-export interface TriggerBuildDto {
-  microserviceId: string;
+export interface CreateBuildJobRequest {
+  microserviceId: ObjectId;
   version: string;
   branch: string;
 }
 
-export interface TriggerInitializeDto {
+export interface CreateInitializeJobRequest {
   serviceName: string;
-  templateId: string;
+  templateId: ObjectId;
   /** User id. */
-  createdBy: string;
+  createdBy: ObjectId;
 }
 
-export interface TriggerDestroyDto {
-  microserviceId: string;
+export interface CreateDestroyJobRequest {
+  microserviceId: ObjectId;
 }

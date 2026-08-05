@@ -1,44 +1,58 @@
-import { apiFetch } from "./client";
+import { http } from "./client";
 import type {
-  CreateMicroserviceDto,
-  CreateTemplateDto,
-  CreateUserDto,
-  JobQuery,
-  JobResponseDto,
-  MicroserviceQuery,
-  MicroserviceResponseDto,
+  CreateBuildJobRequest,
+  CreateDeployJobRequest,
+  CreateDestroyJobRequest,
+  CreateInitializeJobRequest,
+  CreateMicroserviceRequest,
+  CreateTemplateRequest,
+  CreateUserRequest,
+  JobListQuery,
+  JobSummary,
+  JobView,
+  Microservice,
+  MicroserviceListQuery,
   Paginated,
-  TemplateQuery,
-  TemplateResponseDto,
-  TriggerBuildDto,
-  TriggerDeployDto,
-  TriggerDestroyDto,
-  TriggerInitializeDto,
-  UpdateMicroserviceDto,
-  UpdateTemplateDto,
-  UpdateUserDto,
-  UserQuery,
-  UserResponseDto,
+  Template,
+  TemplateListQuery,
+  TriggeredJob,
+  UpdateMicroserviceRequest,
+  UpdateTemplateRequest,
+  UpdateUserRequest,
+  User,
+  UserListQuery,
 } from "./types";
 
-type QueryRecord = Record<string, string | number | boolean | undefined | null>;
+/**
+ * One typed method per endpoint.
+ *
+ * Every DELETE in this API answers 204, and axios surfaces an empty body as
+ * `""` rather than `undefined` — so those return `Promise<void>` and discard
+ * the response rather than handing back a stray empty string.
+ */
+
+interface Options {
+  signal?: AbortSignal;
+}
 
 /* ------------------------------------------------------------------ */
 /* Users                                                               */
 /* ------------------------------------------------------------------ */
 
 export const usersApi = {
-  list: (query: UserQuery = {}) =>
-    apiFetch<Paginated<UserResponseDto>>("/users", {
-      query: query as QueryRecord,
-    }),
-  get: (id: string) => apiFetch<UserResponseDto>(`/users/${id}`),
-  create: (dto: CreateUserDto) =>
-    apiFetch<UserResponseDto>("/users", { method: "POST", body: dto }),
-  update: (id: string, dto: UpdateUserDto) =>
-    apiFetch<UserResponseDto>(`/users/${id}`, { method: "PATCH", body: dto }),
-  remove: (id: string) =>
-    apiFetch<void>(`/users/${id}`, { method: "DELETE" }),
+  list: (query: UserListQuery = {}, { signal }: Options = {}) =>
+    http
+      .get<Paginated<User>>("/users", { params: query, signal })
+      .then((r) => r.data),
+  get: (id: string, { signal }: Options = {}) =>
+    http.get<User>(`/users/${id}`, { signal }).then((r) => r.data),
+  create: (dto: CreateUserRequest) =>
+    http.post<User>("/users", dto).then((r) => r.data),
+  update: (id: string, dto: UpdateUserRequest) =>
+    http.patch<User>(`/users/${id}`, dto).then((r) => r.data),
+  remove: async (id: string) => {
+    await http.delete(`/users/${id}`);
+  },
 };
 
 /* ------------------------------------------------------------------ */
@@ -46,20 +60,19 @@ export const usersApi = {
 /* ------------------------------------------------------------------ */
 
 export const templatesApi = {
-  list: (query: TemplateQuery = {}) =>
-    apiFetch<Paginated<TemplateResponseDto>>("/templates", {
-      query: query as QueryRecord,
-    }),
-  get: (id: string) => apiFetch<TemplateResponseDto>(`/templates/${id}`),
-  create: (dto: CreateTemplateDto) =>
-    apiFetch<TemplateResponseDto>("/templates", { method: "POST", body: dto }),
-  update: (id: string, dto: UpdateTemplateDto) =>
-    apiFetch<TemplateResponseDto>(`/templates/${id}`, {
-      method: "PATCH",
-      body: dto,
-    }),
-  remove: (id: string) =>
-    apiFetch<void>(`/templates/${id}`, { method: "DELETE" }),
+  list: (query: TemplateListQuery = {}, { signal }: Options = {}) =>
+    http
+      .get<Paginated<Template>>("/templates", { params: query, signal })
+      .then((r) => r.data),
+  get: (id: string, { signal }: Options = {}) =>
+    http.get<Template>(`/templates/${id}`, { signal }).then((r) => r.data),
+  create: (dto: CreateTemplateRequest) =>
+    http.post<Template>("/templates", dto).then((r) => r.data),
+  update: (id: string, dto: UpdateTemplateRequest) =>
+    http.patch<Template>(`/templates/${id}`, dto).then((r) => r.data),
+  remove: async (id: string) => {
+    await http.delete(`/templates/${id}`);
+  },
 };
 
 /* ------------------------------------------------------------------ */
@@ -67,32 +80,31 @@ export const templatesApi = {
 /* ------------------------------------------------------------------ */
 
 export const microservicesApi = {
-  list: (query: MicroserviceQuery = {}) =>
-    apiFetch<Paginated<MicroserviceResponseDto>>("/microservices", {
-      query: query as QueryRecord,
-    }),
-  get: (id: string) =>
-    apiFetch<MicroserviceResponseDto>(`/microservices/${id}`),
-  create: (dto: CreateMicroserviceDto) =>
-    apiFetch<MicroserviceResponseDto>("/microservices", {
-      method: "POST",
-      body: dto,
-    }),
+  list: (query: MicroserviceListQuery = {}, { signal }: Options = {}) =>
+    http
+      .get<Paginated<Microservice>>("/microservices", { params: query, signal })
+      .then((r) => r.data),
+  get: (id: string, { signal }: Options = {}) =>
+    http
+      .get<Microservice>(`/microservices/${id}`, { signal })
+      .then((r) => r.data),
+  create: (dto: CreateMicroserviceRequest) =>
+    http.post<Microservice>("/microservices", dto).then((r) => r.data),
   /**
-   * Keyed by **name**, not id — the one route in the API that is. Kept
-   * explicit in the method name so callers cannot pass the wrong value.
+   * Keyed by **name**, not id — the one route in the API that is. Kept explicit
+   * in the method name so callers cannot pass the wrong value.
    */
-  updateByName: (name: string, dto: UpdateMicroserviceDto) =>
-    apiFetch<MicroserviceResponseDto>(
-      `/microservices/${encodeURIComponent(name)}`,
-      { method: "PATCH", body: dto },
-    ),
+  updateByName: (name: string, dto: UpdateMicroserviceRequest) =>
+    http
+      .patch<Microservice>(`/microservices/${encodeURIComponent(name)}`, dto)
+      .then((r) => r.data),
   /**
    * Deletes the DB record only and runs no destroy pipeline. The console uses
    * `jobsApi.triggerDestroy` instead; this exists for completeness.
    */
-  removeRecord: (id: string) =>
-    apiFetch<void>(`/microservices/${id}`, { method: "DELETE" }),
+  removeRecord: async (id: string) => {
+    await http.delete(`/microservices/${id}`);
+  },
 };
 
 /* ------------------------------------------------------------------ */
@@ -100,20 +112,25 @@ export const microservicesApi = {
 /* ------------------------------------------------------------------ */
 
 export const jobsApi = {
-  list: (query: JobQuery = {}) =>
-    apiFetch<Paginated<JobResponseDto>>("/jobs", {
-      query: query as QueryRecord,
-    }),
-  get: (id: string) => apiFetch<JobResponseDto>(`/jobs/${id}`),
+  /** Returns base fields only — see `JobSummary`. */
+  list: (query: JobListQuery = {}, { signal }: Options = {}) =>
+    http
+      .get<Paginated<JobSummary>>("/jobs", { params: query, signal })
+      .then((r) => r.data),
+  get: (id: string, { signal }: Options = {}) =>
+    http.get<JobView>(`/jobs/${id}`, { signal }).then((r) => r.data),
   /** Removes the audit record only; the Jenkins build history is untouched. */
-  remove: (id: string) => apiFetch<void>(`/jobs/${id}`, { method: "DELETE" }),
+  remove: async (id: string) => {
+    await http.delete(`/jobs/${id}`);
+  },
 
-  triggerBuild: (dto: TriggerBuildDto) =>
-    apiFetch<JobResponseDto>("/jobs/build", { method: "POST", body: dto }),
-  triggerDeploy: (dto: TriggerDeployDto) =>
-    apiFetch<JobResponseDto>("/jobs/deploy", { method: "POST", body: dto }),
-  triggerInitialize: (dto: TriggerInitializeDto) =>
-    apiFetch<JobResponseDto>("/jobs/initialize", { method: "POST", body: dto }),
-  triggerDestroy: (dto: TriggerDestroyDto) =>
-    apiFetch<JobResponseDto>("/jobs/destroy", { method: "POST", body: dto }),
+  // The trigger responses are the only place the per-type fields ever appear.
+  triggerBuild: (dto: CreateBuildJobRequest) =>
+    http.post<TriggeredJob>("/jobs/build", dto).then((r) => r.data),
+  triggerDeploy: (dto: CreateDeployJobRequest) =>
+    http.post<TriggeredJob>("/jobs/deploy", dto).then((r) => r.data),
+  triggerInitialize: (dto: CreateInitializeJobRequest) =>
+    http.post<TriggeredJob>("/jobs/initialize", dto).then((r) => r.data),
+  triggerDestroy: (dto: CreateDestroyJobRequest) =>
+    http.post<TriggeredJob>("/jobs/destroy", dto).then((r) => r.data),
 };

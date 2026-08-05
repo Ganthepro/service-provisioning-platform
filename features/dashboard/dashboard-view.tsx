@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,17 +13,19 @@ import {
 } from "@/components/ui/data-grid";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { ErrorState, ListSkeleton } from "@/components/ui/states";
+import { useJobs } from "@/lib/hooks/use-jobs";
 import {
-  jobListOptions,
-  microserviceLookupOptions,
-  templateLookupOptions,
-} from "@/lib/api/queries";
-import type { SerializedApiError } from "@/lib/api/server";
-import type { JobResponseDto, JobStatus, Paginated } from "@/lib/api/types";
+  MICROSERVICE_LOOKUP_QUERY,
+  useMicroservices,
+} from "@/lib/hooks/use-microservices";
+import {
+  TEMPLATE_LOOKUP_QUERY,
+  useTemplates,
+} from "@/lib/hooks/use-templates";
+import type { JobStatus } from "@/lib/api/types";
 import { JOB_TYPES, jobTypeToken } from "@/lib/design/job-type";
 import { statusToken } from "@/lib/design/status";
-import { buildLabel, jobDetail, relativeTime } from "@/lib/format";
-import type { ListState } from "@/lib/search-params";
+import { buildLabel, relativeTime } from "@/lib/format";
 
 /**
  * The API exposes no aggregate endpoint, so the tiles are counted client-side
@@ -46,41 +47,27 @@ const TILES: {
   { label: "Failure", status: "failure", hint: "needs a look" },
 ];
 
-export function DashboardView({
-  listState,
-  initialData,
-  initialError,
-}: {
-  listState: ListState;
-  initialData?: Paginated<JobResponseDto>;
-  initialError?: SerializedApiError;
-}) {
+export function DashboardView() {
   const router = useRouter();
-  const templates = useQuery(templateLookupOptions());
-  const services = useQuery(microserviceLookupOptions());
+  const templates = useTemplates(TEMPLATE_LOOKUP_QUERY);
+  const services = useMicroservices(MICROSERVICE_LOOKUP_QUERY);
 
-  const query = useQuery({
-    ...jobListOptions({ limit: DASHBOARD_JOB_LIMIT, sort: "-createdAt" }),
-    initialData,
-  });
-  const recent = query.data?.data ?? [];
+  const query = useJobs({ limit: DASHBOARD_JOB_LIMIT, sort: "-createdAt" });
+  const recent = query.items;
 
-  if (listState === "loading" || (query.isPending && !query.data)) {
+  if (query.isLoading) {
     return <ListSkeleton />;
   }
 
-  if (listState === "error" || (query.error && !query.data)) {
+  if (query.isError) {
     return (
       <ErrorState
-        status={initialError?.status ?? "502 Bad Gateway"}
+        status={query.error?.statusCode ?? "502 Bad Gateway"}
         messages={
-          initialError?.messages ?? [
-            "Could not reach the provisioning API.",
-            "connect ECONNREFUSED — check API_BASE_URL for this environment.",
-          ]
+          query.error?.messages ?? ["Could not reach the provisioning API."]
         }
-        path={initialError?.path ?? "GET /api/jobs"}
-        onRetry={() => void query.refetch()}
+        path={query.error?.path ?? "GET /api/jobs"}
+        onRetry={query.refetch}
       />
     );
   }
@@ -96,10 +83,10 @@ export function DashboardView({
 
   const failures = recent.filter((job) => job.status === "failure").slice(0, 4);
 
-  const templateUse = (templates.data?.data ?? []).map((template) => ({
+  const templateUse = templates.items.map((template) => ({
     name: template.name,
-    count: (services.data?.data ?? []).filter(
-      (service) => service.templateId === template._id,
+    count: services.items.filter(
+      (service) => service.template === template.name,
     ).length,
   }));
 
@@ -163,11 +150,6 @@ export function DashboardView({
           />
 
           {recent.slice(0, 10).map((job) => {
-            const templateName =
-              job.type === "initialize"
-                ? (templates.data?.data.find((t) => t._id === job.template)
-                    ?.name ?? null)
-                : null;
             return (
               <DataGridRow
                 key={job._id}
@@ -178,10 +160,7 @@ export function DashboardView({
                 <div>
                   <JobTypeBadge type={job.type} className="text-[11px]" />
                 </div>
-                <Truncate
-                  className="font-mono text-ink text-[12.5px]"
-                  title={jobDetail(job, templateName)}
-                >
+                <Truncate className="font-mono text-ink text-[12.5px]">
                   {job.serviceName}
                 </Truncate>
                 <div>
@@ -239,11 +218,6 @@ export function DashboardView({
             </div>
             <div className="flex flex-col gap-[9px]">
               {failures.map((job) => {
-                const templateName =
-                  job.type === "initialize"
-                    ? (templates.data?.data.find((t) => t._id === job.template)
-                        ?.name ?? null)
-                    : null;
                 return (
                   <button
                     key={job._id}
@@ -260,8 +234,7 @@ export function DashboardView({
                         {job.serviceName}
                       </span>
                       <span className="text-ink-4 mt-[2px] block text-[11.5px]">
-                        {job.type} · {jobDetail(job, templateName)} ·{" "}
-                        {relativeTime(job.createdAt)}
+                        {job.type} · {relativeTime(job.createdAt)}
                       </span>
                     </span>
                     <span aria-hidden className="text-ink-5 text-[13px]">

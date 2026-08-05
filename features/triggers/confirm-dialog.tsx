@@ -1,18 +1,17 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, EndpointHint } from "@/components/ui/dialog";
 import { ValidationSummary } from "@/components/ui/states";
-import { useToast } from "@/components/ui/toast";
-import type { ConfirmRequest } from "./trigger-modal-provider";
-import { toMessages } from "./use-job-trigger";
+import { toMessages } from "@/lib/api/errors";
+import { useAsyncAction } from "@/lib/hooks/use-mutation";
+import { notify, type ConfirmRequest } from "@/lib/store/ui.store";
 
 /**
- * The confirmation step every destructive action goes through. The caller
- * supplies the copy, the endpoint line and the action itself, so one dialog
- * covers deleting a template, a user and a job record.
+ * The confirmation step every destructive action goes through.
+ *
+ * Deliberately not a Formik form: it has no fields, so a schema and a
+ * `<Form>` would be pure ceremony over one async button.
  */
 export function ConfirmDialog({
   request,
@@ -21,17 +20,11 @@ export function ConfirmDialog({
   request: ConfirmRequest;
   onClose: () => void;
 }) {
-  const { notify } = useToast();
-  const [errors, setErrors] = useState<string[]>([]);
-
-  const mutation = useMutation({
-    mutationFn: () => request.action(),
-    onSuccess: () => {
-      notify(request.doneMessage);
-      onClose();
-      request.onDone?.();
-    },
-    onError: (error) => setErrors(toMessages(error)),
+  const action = useAsyncAction(async () => {
+    await request.action();
+    notify(request.doneMessage);
+    onClose();
+    request.onDone?.();
   });
 
   return (
@@ -45,12 +38,14 @@ export function ConfirmDialog({
           <Button
             variant="danger-solid"
             size="lg"
-            loading={mutation.isPending}
-            onClick={() => !mutation.isPending && mutation.mutate()}
+            loading={action.isPending}
+            onClick={() => {
+              // useAsyncAction rethrows so form callers can map field errors;
+              // here the error is already in `action.error`.
+              void action.mutate().catch(() => {});
+            }}
           >
-            {mutation.isPending
-              ? "Deleting…"
-              : (request.confirmLabel ?? "Delete")}
+            {action.isPending ? "Deleting…" : (request.confirmLabel ?? "Delete")}
           </Button>
           <Button variant="ghost" size="lg" onClick={onClose}>
             Cancel
@@ -68,7 +63,9 @@ export function ConfirmDialog({
         </div>
       </div>
 
-      <ValidationSummary messages={errors} />
+      <ValidationSummary
+        messages={action.error ? toMessages(action.error) : []}
+      />
     </Dialog>
   );
 }

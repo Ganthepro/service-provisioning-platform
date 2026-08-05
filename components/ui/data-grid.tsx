@@ -61,12 +61,20 @@ export function DataGridRow({
   children,
   onClick,
   href,
+  containsControls = false,
   className,
   style,
 }: RowLayout & {
   children: ReactNode;
   onClick?: () => void;
   href?: string;
+  /**
+   * Set when a cell holds its own checkbox, link or button. A clickable row is
+   * normally a `<button>`, and nesting an interactive element inside one is
+   * invalid HTML — so such a row stays a `<div>`, and the controls inside it
+   * are what keyboard users reach.
+   */
+  containsControls?: boolean;
   className?: string;
   style?: CSSProperties;
 }) {
@@ -77,11 +85,19 @@ export function DataGridRow({
   );
   const layout = { ...gridStyle(columns, minWidth), ...style };
 
-  if (onClick) {
+  if (onClick && !containsControls) {
     return (
       <button type="button" onClick={onClick} className={cn(shared, "w-full")} style={layout}>
         {children}
       </button>
+    );
+  }
+
+  if (onClick) {
+    return (
+      <div role="row" onClick={onClick} className={shared} style={layout}>
+        {children}
+      </div>
     );
   }
 

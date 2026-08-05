@@ -1,4 +1,4 @@
-import type { JobResponseDto, UserResponseDto } from "@/lib/api/types";
+import type { JobSummary, User } from "@/lib/api/types";
 
 /**
  * Relative time, matching the design's `rel()` helper exactly:
@@ -35,9 +35,9 @@ export function absoluteTime(iso: string, timeZone?: string): string {
 /** Full name, or a truncated id when the user cannot be resolved. */
 export function userLabel(
   id: string | null | undefined,
-  users: readonly UserResponseDto[],
+  users: readonly User[],
 ): string {
-  if (!id) return "—";
+  if (!id) return ABSENT;
   const user = users.find((u) => u._id === id);
   if (user) return `${user.firstname} ${user.lastname}`;
   return `${id.slice(0, 8)}…`;
@@ -50,30 +50,20 @@ export function initials(user: {
   return `${user.firstname[0] ?? ""}${user.lastname[0] ?? ""}`.toUpperCase();
 }
 
-/** The one-line summary shown in a job row's "Detail" column. */
-export function jobDetail(
-  job: JobResponseDto,
-  templateName?: string | null,
-): string {
-  switch (job.type) {
-    case "deploy":
-      return `${job.targetEnv} · ${job.version}`;
-    case "build":
-      return `${job.version} · ${job.branch}`;
-    case "initialize":
-      return templateName ?? "from template";
-    case "destroy":
-      return "teardown";
-  }
-}
+/**
+ * Rendered for a field the DTO *declares* but this record leaves empty — an
+ * unresolvable `createdBy`, a `buildNumber` Jenkins has not assigned yet.
+ *
+ * Never used to stand in for a field the response has no place for: those get
+ * no row and no column at all. See `docs/api-notes.md`.
+ */
+export const ABSENT = "—";
 
 /** Jenkins links are only meaningful once a build number has been assigned. */
-export function hasBuildNumber(
-  job: Pick<JobResponseDto, "buildNumber">,
-): boolean {
+export function hasBuildNumber(job: Pick<JobSummary, "buildNumber">): boolean {
   return job.buildNumber !== undefined && job.buildNumber !== null;
 }
 
-export function buildLabel(job: Pick<JobResponseDto, "buildNumber">): string {
-  return hasBuildNumber(job) ? `#${job.buildNumber}` : "—";
+export function buildLabel(job: Pick<JobSummary, "buildNumber">): string {
+  return hasBuildNumber(job) ? `#${job.buildNumber}` : ABSENT;
 }

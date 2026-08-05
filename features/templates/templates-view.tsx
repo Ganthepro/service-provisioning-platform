@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
   DataGrid,
@@ -10,12 +9,12 @@ import {
 import { SearchInput } from "@/components/ui/input";
 import { Pagination } from "@/components/ui/pagination";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
-import { useTriggerModal } from "@/features/triggers/trigger-modal-provider";
-import { DEFAULT_PAGE_SIZE, queryKeys, templateListOptions } from "@/lib/api/queries";
+import { openModal } from "@/lib/store/ui.store";
+import { useTemplates } from "@/lib/hooks/use-templates";
+import { searchTemplates, TEMPLATE_PAGE_SIZE } from "./query";
 import { templatesApi } from "@/lib/api/resources";
-import type { SerializedApiError } from "@/lib/api/server";
-import type { Paginated, TemplateResponseDto } from "@/lib/api/types";
-import type { ListState, TemplateFilters } from "@/lib/search-params";
+import { invalidateTemplates } from "@/lib/store/template.store";
+import type { TemplateFilters } from "@/lib/search-params";
 import {
   useDebouncedValue,
   useFilterNavigation,
@@ -26,39 +25,22 @@ const MIN_WIDTH = 550;
 
 export function TemplatesView({
   filters,
-  listState,
-  initialData,
-  initialError,
 }: {
   filters: TemplateFilters;
-  listState: ListState;
-  initialData?: Paginated<TemplateResponseDto>;
-  initialError?: SerializedApiError;
 }) {
-  const queryClient = useQueryClient();
-  const { open } = useTriggerModal();
-  const navigate = useFilterNavigation("/templates", filters, {
-    state: listState === "loaded" ? undefined : listState,
-  });
+  const open = openModal;
+  const navigate = useFilterNavigation("/templates", filters);
   const [search, setSearch] = useDebouncedValue(filters.query, (query) =>
     navigate({ query }),
   );
 
-  const query = useQuery({
-    ...templateListOptions({
-      query: filters.query || undefined,
-      page: filters.page,
-      limit: DEFAULT_PAGE_SIZE,
-      sort: "name",
-    }),
-    initialData,
+  const query = useTemplates({
+    page: filters.page,
+    limit: TEMPLATE_PAGE_SIZE,
+    sort: "name",
   });
   const page = query.data;
-
-  const showLoading = listState === "loading" || (query.isPending && !page);
-  const showError =
-    listState === "error" || Boolean(query.error) || Boolean(initialError && !page);
-  const showEmpty = listState === "empty" || page?.data.length === 0;
+  const rows = searchTemplates(query.items, search);
 
   return (
     <div className="animate-[var(--animate-rise)]">
@@ -66,7 +48,7 @@ export function TemplatesView({
         <SearchInput
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search templates by name"
+          placeholder="Filter by name or repository"
           aria-label="Search templates"
           containerClassName="min-w-[240px] flex-1"
         />
@@ -80,21 +62,18 @@ export function TemplatesView({
         </Button>
       </div>
 
-      {showLoading ? (
+      {query.isLoading ? (
         <ListSkeleton rows={4} />
-      ) : showError ? (
+      ) : query.isError ? (
         <ErrorState
-          status={initialError?.status ?? "502 Bad Gateway"}
+          status={query.error?.statusCode ?? "502 Bad Gateway"}
           messages={
-            initialError?.messages ?? [
-              "Could not reach the provisioning API.",
-              "connect ECONNREFUSED — check API_BASE_URL for this environment.",
-            ]
+            query.error?.messages ?? ["Could not reach the provisioning API."]
           }
-          path={initialError?.path ?? "GET /api/templates"}
-          onRetry={() => void query.refetch()}
+          path={query.error?.path ?? "GET /api/templates"}
+          onRetry={query.refetch}
         />
-      ) : showEmpty ? (
+      ) : rows.length === 0 ? (
         <EmptyState
           title="No templates yet"
           body="Templates are the repositories microservices are scaffolded from. Create the first one to enable initialization."
@@ -107,15 +86,20 @@ export function TemplatesView({
               minWidth={MIN_WIDTH}
               labels={["Name", "Repository URL", ""]}
             />
-            {page.data.map((template) => (
+            {rows.map((template) => (
               <DataGridRow
                 key={template._id}
                 columns={COLUMNS}
                 minWidth={MIN_WIDTH}
                 className="py-[14px]"
               >
-                <div className="font-display overflow-hidden text-[15px] font-semibold text-ellipsis whitespace-nowrap">
-                  {template.name}
+                <div className="min-w-0">
+                  <div className="font-display overflow-hidden text-[15px] font-semibold text-ellipsis whitespace-nowrap">
+                    {template.name}
+                  </div>
+                  <div className="font-mono text-ink-7 mt-[2px] text-[10.5px]">
+                    {template._id}
+                  </div>
                 </div>
                 <div className="min-w-0">
                   <a
@@ -147,10 +131,7 @@ export function TemplatesView({
                         endpoint: `DELETE /api/templates/${template._id}`,
                         doneMessage: "Template deleted",
                         action: () => templatesApi.remove(template._id),
-                        onDone: () =>
-                          void queryClient.invalidateQueries({
-                            queryKey: queryKeys.templates,
-                          }),
+                        onDone: invalidateTemplates,
                       })
                     }
                   >
@@ -163,7 +144,7 @@ export function TemplatesView({
 
           <Pagination
             meta={page.meta}
-            rowCount={page.data.length}
+            rowCount={rows.length}
             onPageChange={(next) => navigate({ page: next })}
           />
         </>

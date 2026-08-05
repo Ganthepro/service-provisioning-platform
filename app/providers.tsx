@@ -1,57 +1,23 @@
-"use client";
+import type { ReactNode } from "react";
+import { StoreLifecycle } from "@/components/layout/store-lifecycle";
+import { ToastHost } from "@/components/ui/toast";
+import { ModalHost } from "@/features/triggers/modal-host";
 
-import {
-  isServer,
-  QueryClient,
-  QueryClientProvider,
-} from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
-import { ToastProvider } from "@/components/ui/toast";
-import { TriggerModalProvider } from "@/features/triggers/trigger-modal-provider";
-import { ActingAsProvider } from "@/lib/acting-as";
-import { isApiError } from "@/lib/api/client";
-
-function makeQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        // Long enough that the RSC-provided initialData is not immediately
-        // refetched on mount, short enough that navigating back to a list
-        // still picks up changes made elsewhere.
-        staleTime: 10_000,
-        retry: (failureCount, error) => {
-          // 4xx responses are the API telling us the request was wrong;
-          // retrying cannot help.
-          if (isApiError(error) && error.statusCode < 500) return false;
-          return failureCount < 2;
-        },
-        refetchOnWindowFocus: false,
-      },
-      mutations: { retry: false },
-    },
-  });
-}
-
-let browserQueryClient: QueryClient | undefined;
-
-function getQueryClient() {
-  if (isServer) return makeQueryClient();
-  // Reuse one client in the browser so a suspending render does not discard
-  // the cache mid-flight.
-  browserQueryClient ??= makeQueryClient();
-  return browserQueryClient;
-}
-
+/**
+ * There are no context providers left.
+ *
+ * Server state lives in zustand stores that are module singletons, and toast /
+ * modal state moved there too — so all this mounts is the three client
+ * components that need to exist somewhere: the store lifecycle, and the two
+ * hosts that render whatever the UI store currently holds.
+ */
 export function Providers({ children }: { children: ReactNode }) {
-  const [queryClient] = useState(getQueryClient);
-
   return (
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <ActingAsProvider>
-          <TriggerModalProvider>{children}</TriggerModalProvider>
-        </ActingAsProvider>
-      </ToastProvider>
-    </QueryClientProvider>
+    <>
+      <StoreLifecycle />
+      {children}
+      <ModalHost />
+      <ToastHost />
+    </>
   );
 }

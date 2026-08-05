@@ -17,20 +17,16 @@ type ParamValue = string | number | undefined;
 export function useFilterNavigation<T extends object>(
   basePath: string,
   current: T,
-  /** Params to carry through untouched, e.g. the dev list-state preview. */
-  preserve: Record<string, ParamValue> = {},
 ) {
   const router = useRouter();
 
-  // Both objects are rebuilt on every render, so identity is useless as a
-  // dependency; their serialised contents are what actually change.
+  // The object is rebuilt on every render, so identity is useless as a
+  // dependency; its serialised contents are what actually change.
   const currentKey = JSON.stringify(current);
-  const preserveKey = JSON.stringify(preserve);
 
   return useCallback(
     (patch: Partial<T> & { page?: number }) => {
       const next: Record<string, ParamValue> = {
-        ...(JSON.parse(preserveKey) as Record<string, ParamValue>),
         ...(JSON.parse(currentKey) as Record<string, ParamValue>),
         ...patch,
       };
@@ -52,7 +48,7 @@ export function useFilterNavigation<T extends object>(
         scroll: false,
       });
     },
-    [basePath, router, currentKey, preserveKey],
+    [basePath, router, currentKey],
   );
 }
 
