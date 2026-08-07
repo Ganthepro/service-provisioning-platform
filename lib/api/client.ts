@@ -1,15 +1,21 @@
 import axios, { AxiosError, CanceledError, type AxiosInstance } from "axios";
+import { apiBaseUrl } from "./runtime-config";
 import type { ErrorResponse } from "./types";
 
 /**
  * The one HTTP path every screen goes through.
  *
- * `NEXT_PUBLIC_API_BASE_URL` points straight at the provisioning API — CORS is
- * open (`access-control-allow-origin: *` for GET/POST/PATCH/DELETE/PUT), so
- * the browser calls it directly and no proxy is involved.
+ * CORS is open on the provisioning API (`access-control-allow-origin: *` for
+ * GET/POST/PATCH/DELETE/PUT), so the browser still calls it directly — no
+ * proxy. What changed is *where the URL comes from*: the Node server reads
+ * `API_BASE_URL` from its environment on each request and injects it into the
+ * HTML, and `apiBaseUrl()` reads it back here.
+ *
+ * It is resolved in a request interceptor rather than passed as `baseURL` at
+ * creation, because this module is evaluated when its chunk loads — possibly
+ * before the injected global exists. Resolving per request removes the
+ * ordering question entirely.
  */
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api";
 
 /**
  * A failed request, with `message` always normalised to a list of lines.
@@ -131,13 +137,17 @@ function translateErrors(instance: AxiosInstance, unreachable: string) {
 
 export const http = translateErrors(
   axios.create({
-    baseURL: API_BASE_URL,
     timeout: 15_000,
     headers: { Accept: "application/json" },
     paramsSerializer,
   }),
   "Could not reach the provisioning API.",
 );
+
+http.interceptors.request.use((config) => {
+  config.baseURL = apiBaseUrl();
+  return config;
+});
 
 /**
  * This app's own Route Handlers, on the same origin.

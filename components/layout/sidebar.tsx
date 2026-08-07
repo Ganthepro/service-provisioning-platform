@@ -3,7 +3,6 @@
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { API_BASE_URL } from "@/lib/api/client";
 import { useJobs } from "@/lib/hooks/use-jobs";
 import {
   MICROSERVICE_LOOKUP_QUERY,
@@ -27,7 +26,16 @@ interface NavItem {
   match: (pathname: string) => boolean;
 }
 
-export function Sidebar() {
+export function Sidebar({
+  /**
+   * Passed down rather than read here: this is a Client Component, so during
+   * SSR it has no access to the injected config and would render the fallback,
+   * mismatching what hydration then produces.
+   */
+  upstreamUrl,
+}: {
+  upstreamUrl: string;
+}) {
   const pathname = usePathname();
   const open = useUiStore((state) => state.openModal);
 
@@ -153,7 +161,7 @@ export function Sidebar() {
 
       <div className="mt-auto p-[14px]">
         <div className="font-mono text-ink-7 text-[10.5px] break-all">
-          {API_BASE_URL}
+          {upstreamUrl}
         </div>
       </div>
     </aside>

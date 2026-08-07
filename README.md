@@ -17,16 +17,32 @@ pnpm dev
 `.env.local` points at the backend:
 
 ```
-NEXT_PUBLIC_API_BASE_URL=https://platform-api-dev.ce-saig.net/api
+API_BASE_URL=https://platform-api-dev.ce-saig.net/api
 
 # Optional — lists image tags in the deploy dialog. Server-only.
 GITHUB_REGISTRY_TOKEN=<PAT with read:packages>
 GHCR_OWNER=<GHCR username or org name>
-GHCR_OWNER_TYPE=<users or orgs>        # or `orgs`
+GHCR_OWNER_TYPE=<users or orgs>
 ```
 
-CORS is open on the provisioning API, so the browser calls it directly — there
-is no proxy and no server-side data fetching.
+**Every variable here is read at run time.** None carries a `NEXT_PUBLIC_`
+prefix, because Next substitutes those into the browser bundle during
+`next build` — the value is then fixed when the image is built and a container's
+environment cannot change it. Instead the Node server reads `API_BASE_URL` on
+each request and injects it into the HTML
+([lib/api/server-config.ts](lib/api/server-config.ts) →
+[app/layout.tsx](app/layout.tsx) → [lib/api/runtime-config.ts](lib/api/runtime-config.ts)),
+so one image runs against dev, staging or prod purely by changing its
+environment. `NEXT_PUBLIC_API_BASE_URL` is still honoured as a build-time
+default, but setting it on a container does nothing.
+
+The cost is that no route is statically prerendered: [app/layout.tsx](app/layout.tsx)
+calls `connection()` so the environment is read per request rather than frozen
+into prerendered HTML. Nothing is lost — every screen fetches its data from the
+browser anyway.
+
+CORS is open on the provisioning API, so the browser still calls it directly —
+there is no proxy and no server-side data fetching.
 
 The one exception is [app/api/ghcr/versions](app/api/ghcr/versions/route.ts),
 which lists the tags published for a service's container image so a deploy is
