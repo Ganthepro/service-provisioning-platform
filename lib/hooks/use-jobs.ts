@@ -70,6 +70,22 @@ export function useJobs(
 }
 
 /**
+ * The exact number of jobs matching a filter.
+ *
+ * Read from `meta.total`, which the API scopes to the filter and *not* to the
+ * page — `?type=build&limit=1` returns one row and the true total. Counting
+ * rows out of a page instead undercounts the moment the collection outgrows
+ * that page, which is what the dashboard tiles used to do.
+ *
+ * Never polled: a count must not start a timer.
+ */
+export function useJobCount(
+  filter: Omit<JobListQuery, "page" | "limit" | "sort">,
+): number | undefined {
+  return useJobs({ ...filter, limit: 1 }, { poll: false }).meta?.total;
+}
+
+/**
  * One job by id. Pass `null` to skip.
  *
  * The GET response is merged **over** anything remembered from the job's

@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/data-grid";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { ErrorState, ListSkeleton } from "@/components/ui/states";
-import { useJobs } from "@/lib/hooks/use-jobs";
+import { useJobCount, useJobs } from "@/lib/hooks/use-jobs";
 import {
   MICROSERVICE_LOOKUP_QUERY,
   useMicroservices,
@@ -22,15 +22,15 @@ import {
   TEMPLATE_LOOKUP_QUERY,
   useTemplates,
 } from "@/lib/hooks/use-templates";
-import type { JobStatus } from "@/lib/api/types";
+import type { JobStatus, JobType } from "@/lib/api/types";
 import { JOB_TYPES, jobTypeToken } from "@/lib/design/job-type";
 import { statusToken } from "@/lib/design/status";
 import { buildLabel, relativeTime } from "@/lib/format";
 
 /**
- * The API exposes no aggregate endpoint, so the tiles are counted client-side
- * from one page of jobs — which the design states on-screen rather than
- * implying these are server-side totals.
+ * How many jobs the *Recent jobs* table reads. Only that table — the tiles and
+ * the by-type bars are whole-collection totals from `meta.total`, so they no
+ * longer move when this number changes.
  */
 export const DASHBOARD_JOB_LIMIT = 20;
 
@@ -55,6 +55,24 @@ export function DashboardView() {
   const query = useJobs({ limit: DASHBOARD_JOB_LIMIT, sort: "-createdAt" });
   const recent = query.items;
 
+  /*
+   * Spelled out one call per key rather than mapped over TILES/JOB_TYPES: the
+   * hook count has to be fixed, and a `.map()` over a constant only looks like
+   * it is. Each is a `limit: 1` request answered by `meta.total`.
+   */
+  const statusTotals: Record<JobStatus, number | undefined> = {
+    running: useJobCount({ status: "running" }),
+    pending: useJobCount({ status: "pending" }),
+    success: useJobCount({ status: "success" }),
+    failure: useJobCount({ status: "failure" }),
+  };
+  const typeTotals: Record<JobType, number | undefined> = {
+    initialize: useJobCount({ type: "initialize" }),
+    build: useJobCount({ type: "build" }),
+    deploy: useJobCount({ type: "deploy" }),
+    destroy: useJobCount({ type: "destroy" }),
+  };
+
   if (query.isLoading) {
     return <ListSkeleton />;
   }
@@ -72,14 +90,12 @@ export function DashboardView() {
     );
   }
 
-  const countByStatus = (status: JobStatus) =>
-    recent.filter((job) => job.status === status).length;
-
   const typeCounts = JOB_TYPES.map((type) => ({
     type,
-    count: recent.filter((job) => job.type === type).length,
+    count: typeTotals[type],
   }));
-  const maxTypeCount = Math.max(1, ...typeCounts.map((t) => t.count));
+  // `?? 0` only for the scale — an unresolved count must not stretch the bars.
+  const maxTypeCount = Math.max(1, ...typeCounts.map((t) => t.count ?? 0));
 
   const failures = recent.filter((job) => job.status === "failure").slice(0, 4);
 
@@ -106,7 +122,7 @@ export function DashboardView() {
                 {tile.label}
               </div>
               <div className="font-display mt-[7px] text-[30px] leading-none font-bold">
-                {countByStatus(tile.status)}
+                {statusTotals[tile.status] ?? "—"}
               </div>
               <div className="text-ink-6 mt-[5px] text-[11.5px]">
                 {tile.hint}
@@ -117,11 +133,9 @@ export function DashboardView() {
       </div>
 
       <p className="text-ink-6 mt-[11px] text-[11.5px]">
-        Counted client-side from{" "}
-        <span className="font-mono">
-          GET /api/jobs?limit={DASHBOARD_JOB_LIMIT}
-        </span>{" "}
-        — the API exposes no aggregate endpoint.
+        Whole-collection totals from{" "}
+        <span className="font-mono">GET /api/jobs?status=…&amp;limit=1</span> —
+        every job, not just the page below.
       </p>
 
       <div className="mt-[22px] grid items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(600px,1fr))]">
@@ -192,13 +206,13 @@ export function DashboardView() {
                       <span className="font-mono" style={{ color: token.color }}>
                         {type}
                       </span>
-                      <span className="text-ink-4">{count}</span>
+                      <span className="text-ink-4">{count ?? "—"}</span>
                     </div>
                     <div className="h-[6px] overflow-hidden rounded-[var(--radius-pill)] bg-white/6">
                       <div
                         className="h-full rounded-[var(--radius-pill)]"
                         style={{
-                          width: `${Math.round((count / maxTypeCount) * 100)}%`,
+                          width: `${Math.round(((count ?? 0) / maxTypeCount) * 100)}%`,
                           background: token.color,
                         }}
                       />
