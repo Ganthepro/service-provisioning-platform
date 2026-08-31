@@ -2,6 +2,7 @@ import type { Environment, JobStatus, JobType } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { environmentColor } from "@/lib/design/environment";
 import { jobTypeToken } from "@/lib/design/job-type";
+import { podPhaseToken } from "@/lib/design/pod-status";
 import { statusToken } from "@/lib/design/status";
 
 /** Monospace tag identifying a job's type. */
@@ -52,6 +53,36 @@ export function StatusBadge({
         style={{ background: token.color }}
       />
       {status}
+    </span>
+  );
+}
+
+/** Pod phase pill — same shape as `StatusBadge`, but `phase` is free text. */
+export function PodPhaseBadge({
+  phase,
+  className,
+}: {
+  phase: string;
+  className?: string;
+}) {
+  const token = podPhaseToken(phase);
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-[6px] rounded-[var(--radius-pill)] px-[9px] py-[3px] text-[11.5px] font-semibold",
+        className,
+      )}
+      style={{ color: token.color, background: token.background }}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "size-[6px] shrink-0 rounded-full",
+          token.live && "animate-[var(--animate-pulse-soft)]",
+        )}
+        style={{ background: token.color }}
+      />
+      {phase}
     </span>
   );
 }

@@ -197,9 +197,9 @@ export function JobDetail({ id }: { id: string }) {
               (field) => (
                 <div
                   key={field.key}
-                  className="flex gap-4 border-t border-t-white/6 px-[22px] py-3"
+                  className="flex flex-col gap-1 border-t border-t-white/6 px-[22px] py-3 sm:flex-row sm:gap-4"
                 >
-                  <div className="text-ink-6 w-[118px] flex-none pt-[2px] text-[11px] font-bold tracking-[.05em] uppercase">
+                  <div className="text-ink-6 w-full pt-[2px] text-[11px] font-bold tracking-[.05em] uppercase sm:w-[118px] sm:flex-none">
                     {field.key}
                   </div>
                   <div className="min-w-0 flex-1">

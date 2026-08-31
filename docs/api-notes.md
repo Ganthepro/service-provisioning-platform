@@ -170,3 +170,54 @@ curl -sI -X OPTIONS "$API/api/jobs" -H "Origin: http://localhost:3000" \
 The OpenAPI example shows `'1785817160509'` (epoch millis as a string), but
 the API sends `"2026-08-04T06:14:53.862Z"`. The spec example is wrong; the
 formatters in `lib/format.ts` are correct.
+
+## 12. Pod log stream is plain text, not `{ log: string }` JSON
+
+The spec for `GET /api/kubernetes/pods/{namespace}/{podName}/{containerName}/logs`
+says: "Each message is `{ log: string }`". Curled against the live local
+backend (`Accept: text/event-stream`), the raw bytes are:
+
+```
+id: 1
+data: 2026-08-26T02:37:38.941513555Z \x1b[32m[Nest] 1  - \x1b[39m...LOG...
+data: 2026-08-26T02:37:38.942385508Z \x1b[32m[Nest] 1  - \x1b[39m...LOG...
+data: 
+
+id: 2
+data: 2026-08-26T02:37:38.942425852Z \x1b[32m[Nest] 1  - \x1b[39m...LOG...
+data: 
+```
+
+No JSON anywhere — each `data:` line is the raw RFC3339-prefixed log line,
+ANSI color codes included, and one SSE event routinely bundles several lines
+(the trailing empty `data:` field is the server padding every event, not a
+blank log line). Per the SSE spec, the browser's `EventSource` joins an
+event's multiple `data:` fields with `\n` before handing it to `onmessage` as
+one `event.data` string.
+
+**Consequence.** `lib/hooks/use-pod-logs.ts` splits `event.data` on `\n`,
+drops empty lines, and strips ANSI escape sequences (`ANSI_ESCAPE_PATTERN`)
+before rendering — it does not `JSON.parse` the payload.
+
+## 13. `GET /api/kubernetes/pods` now supports an exact `serviceName` filter
+
+Added after §12 was written — `?serviceName=` does an **exact** match, not a
+prefix match:
+
+```bash
+curl -s "$API/api/kubernetes/pods?namespace=dev&serviceName=service-provisioning-platform" \
+     | python3 -c 'import json,sys; print([p["name"] for p in json.load(sys.stdin)["data"]])'
+# ['service-provisioning-platform-primary-6b7585db89-w69r4']
+
+curl -s "$API/api/kubernetes/pods?namespace=dev&serviceName=service-provisioning-platform-api" \
+     | python3 -c 'import json,sys; print([p["name"] for p in json.load(sys.stdin)["data"]])'
+# ['service-provisioning-platform-api-primary-5b674665f4-t6h9s']
+```
+
+Each query returns only its own service's pod — `service-provisioning-platform`
+does **not** also pull in `service-provisioning-platform-api`'s pod, which a
+`.startsWith()` prefix match would have done.
+
+**Consequence.** `lib/store/pod.store.ts` sends `serviceName` straight
+through to the API instead of walking every page of the namespace and
+filtering client-side by name prefix.

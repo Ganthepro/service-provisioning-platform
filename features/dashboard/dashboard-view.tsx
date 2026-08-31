@@ -36,6 +36,10 @@ export const DASHBOARD_JOB_LIMIT = 20;
 
 const COLUMNS = "88px minmax(150px,1.6fr) 112px 62px minmax(92px,1fr)";
 
+// Single source of truth for both the desktop header text and each row's
+// mobile card labels — see `DataGridCell`.
+const RECENT_JOB_COLUMN_LABELS = ["Type", "Service", "Status", "Build", "Created"] as const;
+
 const TILES: {
   label: string;
   status: JobStatus;
@@ -138,7 +142,7 @@ export function DashboardView() {
         every job, not just the page below.
       </p>
 
-      <div className="mt-[22px] grid items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(600px,1fr))]">
+      <div className="mt-[22px] grid grid-cols-1 items-start gap-4 sm:[grid-template-columns:repeat(auto-fit,minmax(600px,1fr))]">
         <DataGrid>
           <div className="flex items-center justify-between gap-[14px] px-5 pt-4 pb-[14px]">
             <div>
@@ -160,7 +164,7 @@ export function DashboardView() {
           <DataGridHeader
             columns={COLUMNS}
             className="border-t border-t-white/7 py-[9px]"
-            labels={["Type", "Service", "Status", "Build", "Created"]}
+            labels={[...RECENT_JOB_COLUMN_LABELS]}
           />
 
           {recent.slice(0, 10).map((job) => {
@@ -170,24 +174,44 @@ export function DashboardView() {
                 columns={COLUMNS}
                 className="py-3"
                 onClick={() => router.push(`/jobs/${job._id}` as Route)}
-              >
-                <div>
-                  <JobTypeBadge type={job.type} className="text-[11px]" />
-                </div>
-                <Truncate className="font-mono text-ink text-[12.5px]">
-                  {job.serviceName}
-                </Truncate>
-                <div>
-                  <StatusBadge status={job.status} />
-                </div>
-                <div className="font-mono text-ink-3 text-xs">
-                  {buildLabel(job)}
-                </div>
-                <RelativeTime
-                  iso={job.createdAt}
-                  className="text-ink-3 block text-[12.5px]"
-                />
-              </DataGridRow>
+                cells={[
+                  {
+                    label: RECENT_JOB_COLUMN_LABELS[0],
+                    leading: true,
+                    content: <JobTypeBadge type={job.type} className="text-[11px]" />,
+                  },
+                  {
+                    label: RECENT_JOB_COLUMN_LABELS[1],
+                    primary: true,
+                    content: (
+                      <Truncate className="font-mono text-ink text-[12.5px]">
+                        {job.serviceName}
+                      </Truncate>
+                    ),
+                  },
+                  {
+                    label: RECENT_JOB_COLUMN_LABELS[2],
+                    content: <StatusBadge status={job.status} />,
+                  },
+                  {
+                    label: RECENT_JOB_COLUMN_LABELS[3],
+                    content: (
+                      <div className="font-mono text-ink-3 text-xs">
+                        {buildLabel(job)}
+                      </div>
+                    ),
+                  },
+                  {
+                    label: RECENT_JOB_COLUMN_LABELS[4],
+                    content: (
+                      <RelativeTime
+                        iso={job.createdAt}
+                        className="text-ink-3 block text-[12.5px]"
+                      />
+                    ),
+                  },
+                ]}
+              />
             );
           })}
         </DataGrid>

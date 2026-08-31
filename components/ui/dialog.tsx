@@ -12,6 +12,13 @@ export interface DialogProps {
   children: ReactNode;
   /** Submit button, cancel button and the endpoint hint. */
   footer: ReactNode;
+  /**
+   * Overrides the default `max-w-[520px]` — for content that needs more
+   * room than a form, e.g. the pod log viewer. Merged last via `cn()`, so it
+   * wins over the defaults through `tailwind-merge`; every existing call
+   * site passes nothing and keeps today's 520px behavior.
+   */
+  contentClassName?: string;
 }
 
 /**
@@ -26,6 +33,7 @@ export function Dialog({
   description,
   children,
   footer,
+  contentClassName,
 }: DialogProps) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -36,6 +44,7 @@ export function Dialog({
             "bg-surface border-line-3 fixed top-1/2 left-1/2 z-90 w-[calc(100%-56px)] max-w-[520px] -translate-x-1/2 -translate-y-1/2",
             "max-h-[88vh] overflow-y-auto rounded-[var(--radius-modal)] border",
             "animate-[var(--animate-rise-fast)]",
+            contentClassName,
           )}
         >
           <div className="flex items-start justify-between gap-[14px] px-6 pt-[22px]">

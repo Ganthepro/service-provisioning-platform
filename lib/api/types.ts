@@ -238,6 +238,60 @@ export interface JobListQuery extends PaginationQuery {
   buildNumber?: number;
 }
 
+/* ------------------------------------------------------------------ */
+/* Kubernetes pods                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * `GET /api/kubernetes/pods` is cursor-paginated, unlike every other list
+ * endpoint here — see `CursorPage`, not `Paginated`. `phase`/`ready` are
+ * kubectl-style free text, not closed enums the API declares — `ready` is
+ * "2/2", not a number. There is no container-name field anywhere on this
+ * DTO, only `images` — the API gives no way to discover a pod's actual
+ * container names.
+ */
+export interface Pod {
+  name: string;
+  namespace: string;
+  phase: string;
+  restarts: number;
+  ready: string;
+  images: string[];
+  nodeName?: string;
+  podIP?: string;
+  startedAt?: string;
+}
+
+export interface CursorPageMeta {
+  count: number;
+  /** Absent = last page. Tokens expire ~5 min after issue (410 Gone). */
+  continue?: string;
+  /** Absent means unknown — never treat a missing value as zero. */
+  remainingItemCount?: number;
+  hasMore: boolean;
+}
+
+/** The pagination shape `/kubernetes/pods` actually uses. */
+export interface CursorPage<T> {
+  data: T[];
+  meta: CursorPageMeta;
+}
+
+/**
+ * `serviceName` does an **exact** server-side match (verified live:
+ * `service-provisioning-platform` does not also match
+ * `service-provisioning-platform-api`'s pod — see `docs/api-notes.md`).
+ * Omit it to list every pod in the namespace. `continue` must be omitted on
+ * the first page; a raw page number is rejected with 400.
+ */
+export interface PodListQuery {
+  namespace: Environment;
+  limit?: number;
+  continue?: string;
+  /** Exact match only. */
+  serviceName?: string;
+}
+
 /* Trigger payloads — one per job type. */
 
 export interface CreateDeployJobRequest {

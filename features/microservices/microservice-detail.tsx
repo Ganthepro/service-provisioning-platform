@@ -14,6 +14,7 @@ import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import { PollIndicator } from "@/features/jobs/poll-indicator";
 import { PageBody } from "@/components/layout/page-body";
 import { PageHeader } from "@/components/layout/page-header";
+import { PodsPanel } from "./pods-panel";
 import { openModal } from "@/lib/store/ui.store";
 import { useJobs } from "@/lib/hooks/use-jobs";
 import { useMicroservice } from "@/lib/hooks/use-microservices";
@@ -33,6 +34,10 @@ import { buildLabel, hasBuildNumber, userLabel } from "@/lib/format";
 // which `JobResponseDto` returns.
 const HISTORY_COLUMNS = "86px 110px 62px minmax(120px,1fr) 58px";
 const HISTORY_MIN_WIDTH = 484;
+
+// Single source of truth for both the desktop header text and each row's
+// mobile card labels — see `DataGridCell`.
+const HISTORY_COLUMN_LABELS = ["Type", "Status", "Build", "Created", ""] as const;
 
 export function MicroserviceDetail({ id }: { id: string }) {
   const router = useRouter();
@@ -112,7 +117,7 @@ export function MicroserviceDetail({ id }: { id: string }) {
                 {service._id}
               </span>
             </div>
-            <div className="flex flex-none gap-2">
+            <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-none">
               <Button
                 variant="ghost"
                 onClick={() => open({ kind: "build", serviceId: service._id })}
@@ -136,7 +141,7 @@ export function MicroserviceDetail({ id }: { id: string }) {
             </div>
           </div>
 
-          <div className="grid items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(430px,1fr))]">
+          <div className="grid grid-cols-1 items-start gap-4 sm:[grid-template-columns:repeat(auto-fit,minmax(430px,1fr))]">
             <RecordCard
               service={service}
               createdByLabel={userLabel(service.createdBy, users.items)}
@@ -159,7 +164,7 @@ export function MicroserviceDetail({ id }: { id: string }) {
                 columns={HISTORY_COLUMNS}
                 minWidth={HISTORY_MIN_WIDTH}
                 className="border-t border-t-white/7"
-                labels={["Type", "Status", "Build", "Created", ""]}
+                labels={[...HISTORY_COLUMN_LABELS]}
               />
 
               {jobs.map((job) => {
@@ -170,37 +175,53 @@ export function MicroserviceDetail({ id }: { id: string }) {
                     minWidth={HISTORY_MIN_WIDTH}
                     className="text-[12.5px]"
                     onClick={() => router.push(`/jobs/${job._id}` as Route)}
-                  >
-                    <div>
-                      <JobTypeBadge type={job.type} />
-                    </div>
-                    <div>
-                      <StatusBadge
-                        status={job.status}
-                        className="text-[11px]"
-                      />
-                    </div>
-                    <div className="font-mono text-ink-3 text-[11.5px]">
-                      {buildLabel(job)}
-                    </div>
-                    <RelativeTime
-                      iso={job.createdAt}
-                      className="text-ink-4 block"
-                    />
-                    <div>
-                      {hasBuildNumber(job) && job.jobUrl ? (
-                        <a
-                          href={job.jobUrl}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                          onClick={(e) => e.stopPropagation()}
-                          className="text-accent-soft hover:text-accent-soft-hover text-[11.5px] font-semibold"
-                        >
-                          Build ↗
-                        </a>
-                      ) : null}
-                    </div>
-                  </DataGridRow>
+                    cells={[
+                      {
+                        label: HISTORY_COLUMN_LABELS[0],
+                        primary: true,
+                        content: <JobTypeBadge type={job.type} />,
+                      },
+                      {
+                        label: HISTORY_COLUMN_LABELS[1],
+                        leading: true,
+                        content: (
+                          <StatusBadge status={job.status} className="text-[11px]" />
+                        ),
+                      },
+                      {
+                        label: HISTORY_COLUMN_LABELS[2],
+                        content: (
+                          <div className="font-mono text-ink-3 text-[11.5px]">
+                            {buildLabel(job)}
+                          </div>
+                        ),
+                      },
+                      {
+                        label: HISTORY_COLUMN_LABELS[3],
+                        content: (
+                          <RelativeTime
+                            iso={job.createdAt}
+                            className="text-ink-4 block"
+                          />
+                        ),
+                      },
+                      {
+                        label: HISTORY_COLUMN_LABELS[4],
+                        content:
+                          hasBuildNumber(job) && job.jobUrl ? (
+                            <a
+                              href={job.jobUrl}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-accent-soft hover:text-accent-soft-hover text-[11.5px] font-semibold"
+                            >
+                              Build ↗
+                            </a>
+                          ) : null,
+                      },
+                    ]}
+                  />
                 );
               })}
 
@@ -210,6 +231,8 @@ export function MicroserviceDetail({ id }: { id: string }) {
                 </div>
               ) : null}
             </Card>
+
+            <PodsPanel serviceName={service.name} />
           </div>
         </div>
       </PageBody>
@@ -271,9 +294,9 @@ function RecordCard({
       {fields.map((field) => (
         <div
           key={field.key}
-          className="flex gap-[14px] border-t border-t-white/6 px-5 py-3"
+          className="flex flex-col gap-1 border-t border-t-white/6 px-5 py-3 sm:flex-row sm:gap-[14px]"
         >
-          <div className="text-ink-6 w-[104px] flex-none pt-[2px] text-[11px] font-bold tracking-[.05em] uppercase">
+          <div className="text-ink-6 w-full pt-[2px] text-[11px] font-bold tracking-[.05em] uppercase sm:w-[104px] sm:flex-none">
             {field.key}
           </div>
           <div

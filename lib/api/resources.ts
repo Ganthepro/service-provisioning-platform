@@ -1,4 +1,5 @@
 import { http } from "./client";
+import { apiBaseUrl } from "./runtime-config";
 import type {
   CreateBuildJobRequest,
   CreateDeployJobRequest,
@@ -7,12 +8,16 @@ import type {
   CreateMicroserviceRequest,
   CreateTemplateRequest,
   CreateUserRequest,
+  CursorPage,
+  Environment,
   JobListQuery,
   JobSummary,
   JobView,
   Microservice,
   MicroserviceListQuery,
   Paginated,
+  Pod,
+  PodListQuery,
   Template,
   TemplateListQuery,
   TriggeredJob,
@@ -133,4 +138,30 @@ export const jobsApi = {
     http.post<TriggeredJob>("/jobs/initialize", dto).then((r) => r.data),
   triggerDestroy: (dto: CreateDestroyJobRequest) =>
     http.post<TriggeredJob>("/jobs/destroy", dto).then((r) => r.data),
+};
+
+/* ------------------------------------------------------------------ */
+/* Kubernetes pods                                                     */
+/* ------------------------------------------------------------------ */
+
+export const podsApi = {
+  /** Cursor-paginated — callers walk it themselves, see `lib/store/pod.store.ts`. */
+  list: (query: PodListQuery, { signal }: Options = {}) =>
+    http
+      .get<CursorPage<Pod>>("/kubernetes/pods", { params: query, signal })
+      .then((r) => r.data),
+
+  /**
+   * Raw SSE URL for `new EventSource(...)` — axios cannot stream
+   * `text/event-stream`, so this is a pure string builder, not an axios call.
+   */
+  logsUrl: (namespace: Environment, podName: string, containerName: string) =>
+    `${apiBaseUrl()}/kubernetes/pods/${namespace}/${encodeURIComponent(podName)}/${encodeURIComponent(containerName)}/logs`,
+
+  /**
+   * Not consumed by any UI yet — pod events are out of scope for now.
+   * Recorded here so the URL shape lives in one place for whoever builds it.
+   */
+  eventsUrl: (namespace: Environment, serviceName: string) =>
+    `${apiBaseUrl()}/kubernetes/pods/${namespace}/${encodeURIComponent(serviceName)}/events`,
 };

@@ -23,6 +23,10 @@ import {
 const COLUMNS = "minmax(170px,1fr) minmax(240px,1.7fr) 116px";
 const MIN_WIDTH = 550;
 
+// Single source of truth for both the desktop header text and each row's
+// mobile card labels — see `DataGridCell`.
+const TEMPLATE_COLUMN_LABELS = ["Name", "Repository URL", ""] as const;
+
 export function TemplatesView({
   filters,
 }: {
@@ -84,7 +88,7 @@ export function TemplatesView({
             <DataGridHeader
               columns={COLUMNS}
               minWidth={MIN_WIDTH}
-              labels={["Name", "Repository URL", ""]}
+              labels={[...TEMPLATE_COLUMN_LABELS]}
             />
             {rows.map((template) => (
               <DataGridRow
@@ -92,53 +96,70 @@ export function TemplatesView({
                 columns={COLUMNS}
                 minWidth={MIN_WIDTH}
                 className="py-[14px]"
-              >
-                <div className="min-w-0">
-                  <div className="font-display overflow-hidden text-[15px] font-semibold text-ellipsis whitespace-nowrap">
-                    {template.name}
-                  </div>
-                  <div className="font-mono text-ink-7 mt-[2px] text-[10.5px]">
-                    {template._id}
-                  </div>
-                </div>
-                <div className="min-w-0">
-                  <a
-                    href={template.repositoryUrl}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="font-mono text-accent-soft hover:text-accent-soft-hover block overflow-hidden text-xs text-ellipsis whitespace-nowrap"
-                  >
-                    {template.repositoryUrl}
-                  </a>
-                </div>
-                <div className="flex justify-end gap-3">
-                  <Button
-                    variant="link"
-                    onClick={() => open({ kind: "template", template })}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    variant="link"
-                    className="text-danger-soft hover:text-danger-softer"
-                    onClick={() =>
-                      open({
-                        kind: "confirm",
-                        title: "Delete template",
-                        description:
-                          "Microservices already scaffolded from it are unaffected.",
-                        body: `Delete ${template.name}? New services can no longer be initialized from it.`,
-                        endpoint: `DELETE /api/templates/${template._id}`,
-                        doneMessage: "Template deleted",
-                        action: () => templatesApi.remove(template._id),
-                        onDone: invalidateTemplates,
-                      })
-                    }
-                  >
-                    Delete
-                  </Button>
-                </div>
-              </DataGridRow>
+                cells={[
+                  {
+                    label: TEMPLATE_COLUMN_LABELS[0],
+                    primary: true,
+                    content: (
+                      <div className="min-w-0">
+                        <div className="font-display overflow-hidden text-[15px] font-semibold text-ellipsis whitespace-nowrap">
+                          {template.name}
+                        </div>
+                        <div className="font-mono text-ink-7 mt-[2px] text-[10.5px]">
+                          {template._id}
+                        </div>
+                      </div>
+                    ),
+                  },
+                  {
+                    label: TEMPLATE_COLUMN_LABELS[1],
+                    content: (
+                      <div className="min-w-0">
+                        <a
+                          href={template.repositoryUrl}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="font-mono text-accent-soft hover:text-accent-soft-hover block overflow-hidden text-xs text-ellipsis whitespace-nowrap"
+                        >
+                          {template.repositoryUrl}
+                        </a>
+                      </div>
+                    ),
+                  },
+                  {
+                    label: TEMPLATE_COLUMN_LABELS[2],
+                    content: (
+                      <div className="flex justify-end gap-3">
+                        <Button
+                          variant="link"
+                          onClick={() => open({ kind: "template", template })}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          variant="link"
+                          className="text-danger-soft hover:text-danger-softer"
+                          onClick={() =>
+                            open({
+                              kind: "confirm",
+                              title: "Delete template",
+                              description:
+                                "Microservices already scaffolded from it are unaffected.",
+                              body: `Delete ${template.name}? New services can no longer be initialized from it.`,
+                              endpoint: `DELETE /api/templates/${template._id}`,
+                              doneMessage: "Template deleted",
+                              action: () => templatesApi.remove(template._id),
+                              onDone: invalidateTemplates,
+                            })
+                          }
+                        >
+                          Delete
+                        </Button>
+                      </div>
+                    ),
+                  },
+                ]}
+              />
             ))}
           </DataGrid>
 

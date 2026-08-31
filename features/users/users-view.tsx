@@ -27,6 +27,10 @@ import {
 const COLUMNS = "minmax(170px,1.2fr) minmax(200px,1.5fr) 116px";
 const MIN_WIDTH = 520;
 
+// Single source of truth for both the desktop header text and each row's
+// mobile card labels — see `DataGridCell`.
+const USER_COLUMN_LABELS = ["Name", "Email", ""] as const;
+
 export function UsersView({
   filters,
 }: {
@@ -85,7 +89,7 @@ export function UsersView({
             <DataGridHeader
               columns={COLUMNS}
               minWidth={MIN_WIDTH}
-              labels={["Name", "Email", ""]}
+              labels={[...USER_COLUMN_LABELS]}
             />
             {rows.map((user: User) => {
               return (
@@ -94,60 +98,75 @@ export function UsersView({
                   columns={COLUMNS}
                   minWidth={MIN_WIDTH}
                   className="py-[14px]"
-                >
-                  <div className="flex min-w-0 items-center gap-[10px]">
-                    <span
-                      aria-hidden
-                      className="flex size-7 flex-none items-center justify-center rounded-full text-[11.5px] font-bold"
-                      style={{
-                        background: "rgb(255 255 255 / 0.07)",
-                        color: "var(--color-ink-2)",
-                      }}
-                    >
-                      {initials(user)}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block overflow-hidden font-semibold text-ellipsis whitespace-nowrap">
-                        {user.firstname} {user.lastname}
-                      </span>
-                      <span className="font-mono text-ink-7 mt-[2px] block text-[10.5px]">
-                        {user._id}
-                      </span>
-                    </span>
-                  </div>
-
-                  <Truncate className="text-ink-3 text-[12.5px]">
-                    {user.email}
-                  </Truncate>
-
-                  <div className="flex justify-end gap-3">
-                    <Button
-                      variant="link"
-                      onClick={() => open({ kind: "user", user })}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      variant="link"
-                      className="text-danger-soft hover:text-danger-softer"
-                      onClick={() =>
-                        open({
-                          kind: "confirm",
-                          title: "Delete user",
-                          description:
-                            "Past jobs keep the raw id in triggeredBy.",
-                          body: `Delete ${user.firstname} ${user.lastname}? Historical jobs will show an unresolved id.`,
-                          endpoint: `DELETE /api/users/${user._id}`,
-                          doneMessage: "User deleted",
-                          action: () => usersApi.remove(user._id),
-                          onDone: invalidateUsers,
-                        })
-                      }
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </DataGridRow>
+                  cells={[
+                    {
+                      label: USER_COLUMN_LABELS[0],
+                      primary: true,
+                      content: (
+                        <div className="flex min-w-0 items-center gap-[10px]">
+                          <span
+                            aria-hidden
+                            className="flex size-7 flex-none items-center justify-center rounded-full text-[11.5px] font-bold"
+                            style={{
+                              background: "rgb(255 255 255 / 0.07)",
+                              color: "var(--color-ink-2)",
+                            }}
+                          >
+                            {initials(user)}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block overflow-hidden font-semibold text-ellipsis whitespace-nowrap">
+                              {user.firstname} {user.lastname}
+                            </span>
+                            <span className="font-mono text-ink-7 mt-[2px] block text-[10.5px]">
+                              {user._id}
+                            </span>
+                          </span>
+                        </div>
+                      ),
+                    },
+                    {
+                      label: USER_COLUMN_LABELS[1],
+                      content: (
+                        <Truncate className="text-ink-3 text-[12.5px]">
+                          {user.email}
+                        </Truncate>
+                      ),
+                    },
+                    {
+                      label: USER_COLUMN_LABELS[2],
+                      content: (
+                        <div className="flex justify-end gap-3">
+                          <Button
+                            variant="link"
+                            onClick={() => open({ kind: "user", user })}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="link"
+                            className="text-danger-soft hover:text-danger-softer"
+                            onClick={() =>
+                              open({
+                                kind: "confirm",
+                                title: "Delete user",
+                                description:
+                                  "Past jobs keep the raw id in triggeredBy.",
+                                body: `Delete ${user.firstname} ${user.lastname}? Historical jobs will show an unresolved id.`,
+                                endpoint: `DELETE /api/users/${user._id}`,
+                                doneMessage: "User deleted",
+                                action: () => usersApi.remove(user._id),
+                                onDone: invalidateUsers,
+                              })
+                            }
+                          >
+                            Delete
+                          </Button>
+                        </div>
+                      ),
+                    },
+                  ]}
+                />
               );
             })}
           </DataGrid>

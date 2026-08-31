@@ -93,6 +93,26 @@ export function userFilters(params: RawSearchParams): UserFilters {
   return { query: first(params.query), page: pageNumber(params.page) };
 }
 
+export interface PodFilters {
+  namespace: Environment;
+  query: string;
+}
+
+/**
+ * No `page`: the pods list uses "Load more" (an appended cursor walk, see
+ * `lib/hooks/use-all-pods.ts`), not numbered pagination. `namespace`
+ * defaults to `dev` rather than "nothing picked yet" — same reasoning as
+ * `PodsPanel` on the microservice detail page.
+ */
+export function podFilters(params: RawSearchParams): PodFilters {
+  return {
+    namespace:
+      oneOf<Environment>(params.namespace, ["dev", "staging", "prod"]) ??
+      "dev",
+    query: first(params.query),
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Writing                                                             */
 /* ------------------------------------------------------------------ */

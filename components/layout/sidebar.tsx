@@ -3,6 +3,7 @@
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect } from "react";
 import { useJobs } from "@/lib/hooks/use-jobs";
 import {
   MICROSERVICE_LOOKUP_QUERY,
@@ -38,6 +39,28 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const open = useUiStore((state) => state.openModal);
+  const sidebarOpen = useUiStore((state) => state.sidebarOpen);
+  const closeSidebar = useUiStore((state) => state.closeSidebar);
+
+  // Navigating away always closes the drawer — it would otherwise stay open
+  // (and scroll-locked) over the newly-loaded page.
+  useEffect(() => {
+    closeSidebar();
+  }, [pathname, closeSidebar]);
+
+  // Escape-to-close and a scroll lock, only while the drawer is open.
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeSidebar();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = "";
+    };
+  }, [sidebarOpen, closeSidebar]);
 
   const services = useMicroservices(MICROSERVICE_LOOKUP_QUERY);
   // `poll: false` — a count must never start a polling timer.
@@ -74,6 +97,14 @@ export function Sidebar({
       match: (p) => p.startsWith("/templates"),
     },
     {
+      href: "/pods",
+      label: "Pods",
+      dot: "var(--color-danger)",
+      // No count: a cluster-wide pod count isn't cheaply available without
+      // picking a namespace first, same reason Dashboard has none.
+      match: (p) => p.startsWith("/pods"),
+    },
+    {
       href: "/users",
       label: "Users",
       dot: "var(--color-env-prod)",
@@ -83,88 +114,105 @@ export function Sidebar({
   ];
 
   return (
-    <aside className="bg-sidebar border-line sticky top-0 flex h-screen w-60 flex-none flex-col border-r">
-      <Link
-        href="/"
-        className="flex items-center gap-[11px] px-5 pt-[22px] pb-[18px]"
-      >
-        <span
+    <>
+      {sidebarOpen ? (
+        <div
           aria-hidden
-          className="bg-accent flex size-[30px] flex-none items-center justify-center rounded-[8px]"
+          onClick={closeSidebar}
+          className="fixed inset-0 z-40 bg-[rgba(6,6,9,.6)] md:hidden"
+        />
+      ) : null}
+      <aside
+        id="app-sidebar"
+        className={cn(
+          "bg-sidebar border-line fixed inset-y-0 left-0 z-50 flex h-screen w-60 flex-none flex-col border-r",
+          "-translate-x-full transition-transform duration-200 ease-out",
+          "md:sticky md:top-0 md:translate-x-0 md:transition-none",
+          sidebarOpen && "translate-x-0",
+        )}
+      >
+        <Link
+          href="/"
+          className="flex items-center gap-[11px] px-5 pt-[22px] pb-[18px]"
         >
-          <span className="size-[9px] rounded-[2px] bg-white" />
-        </span>
-        <span className="min-w-0">
-          <span className="font-display block text-[16.5px] leading-[1.15] font-bold tracking-[-.01em]">
-            Provisioning
+          <span
+            aria-hidden
+            className="bg-accent flex size-[30px] flex-none items-center justify-center rounded-[8px]"
+          >
+            <span className="size-[9px] rounded-[2px] bg-white" />
           </span>
-          <span className="text-ink-5 block text-[11px] tracking-[.04em] uppercase">
-            Console
+          <span className="min-w-0">
+            <span className="font-display block text-[16.5px] leading-[1.15] font-bold tracking-[-.01em]">
+              Provisioning
+            </span>
+            <span className="text-ink-5 block text-[11px] tracking-[.04em] uppercase">
+              Console
+            </span>
           </span>
-        </span>
-      </Link>
+        </Link>
 
-      <nav aria-label="Sections" className="flex flex-col gap-[2px] px-3 py-1">
-        {navItems.map((item) => {
-          const active = item.match(pathname);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "flex w-full items-center gap-[10px] rounded-[var(--radius-control)] px-[11px] py-[9px] text-[13.5px] transition-colors",
-                active
-                  ? "bg-accent/16 text-ink font-semibold"
-                  : "text-ink-3 font-medium hover:bg-white/6",
-              )}
-            >
-              <span
-                aria-hidden
-                className="size-[7px] flex-none rounded-[2px]"
-                style={{ background: item.dot }}
-              />
-              <span className="min-w-0 flex-1">{item.label}</span>
-              <span className="font-mono text-ink-5 text-[11.5px]">
-                {item.count ?? ""}
-              </span>
-            </Link>
-          );
-        })}
-      </nav>
+        <nav aria-label="Sections" className="flex flex-col gap-[2px] px-3 py-1">
+          {navItems.map((item) => {
+            const active = item.match(pathname);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex w-full items-center gap-[10px] rounded-[var(--radius-control)] px-[11px] py-[9px] text-[13.5px] transition-colors",
+                  active
+                    ? "bg-accent/16 text-ink font-semibold"
+                    : "text-ink-3 font-medium hover:bg-white/6",
+                )}
+              >
+                <span
+                  aria-hidden
+                  className="size-[7px] flex-none rounded-[2px]"
+                  style={{ background: item.dot }}
+                />
+                <span className="min-w-0 flex-1">{item.label}</span>
+                <span className="font-mono text-ink-5 text-[11.5px]">
+                  {item.count ?? ""}
+                </span>
+              </Link>
+            );
+          })}
+        </nav>
 
-      <div className="bg-line mx-5 my-4 h-px" />
+        <div className="bg-line mx-5 my-4 h-px" />
 
-      <div className="px-3">
-        <div className="text-ink-6 px-[11px] pb-[9px] text-[10.5px] font-bold tracking-[.09em] uppercase">
-          Trigger a job
+        <div className="px-3">
+          <div className="text-ink-6 px-[11px] pb-[9px] text-[10.5px] font-bold tracking-[.09em] uppercase">
+            Trigger a job
+          </div>
+          <div className="flex flex-col gap-[2px]">
+            <TriggerLink tag="init" label="Initialize service" href="/initialize" />
+            <TriggerButton
+              tag="build"
+              label="Build a version"
+              onClick={() => open({ kind: "build" })}
+            />
+            <TriggerButton
+              tag="deploy"
+              label="Deploy a version"
+              onClick={() => open({ kind: "deploy" })}
+            />
+            <TriggerButton
+              tag="destroy"
+              label="Destroy a service"
+              onClick={() => open({ kind: "destroy" })}
+            />
+          </div>
         </div>
-        <div className="flex flex-col gap-[2px]">
-          <TriggerLink tag="init" label="Initialize service" href="/initialize" />
-          <TriggerButton
-            tag="build"
-            label="Build a version"
-            onClick={() => open({ kind: "build" })}
-          />
-          <TriggerButton
-            tag="deploy"
-            label="Deploy a version"
-            onClick={() => open({ kind: "deploy" })}
-          />
-          <TriggerButton
-            tag="destroy"
-            label="Destroy a service"
-            onClick={() => open({ kind: "destroy" })}
-          />
-        </div>
-      </div>
 
-      <div className="mt-auto p-[14px]">
-        <div className="font-mono text-ink-7 text-[10.5px] break-all">
-          {upstreamUrl}
+        <div className="mt-auto p-[14px]">
+          <div className="font-mono text-ink-7 text-[10.5px] break-all">
+            {upstreamUrl}
+          </div>
         </div>
-      </div>
-    </aside>
+      </aside>
+    </>
   );
 }
 

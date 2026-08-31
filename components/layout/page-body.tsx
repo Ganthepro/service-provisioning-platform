@@ -12,7 +12,7 @@ export function PageBody({
   return (
     <main
       className={cn(
-        "w-full max-w-[1360px] flex-1 px-[30px] pt-[26px] pb-[70px]",
+        "w-full max-w-[1360px] flex-1 px-4 pt-5 pb-12 sm:px-6 sm:pt-6 lg:px-[30px] lg:pt-[26px] lg:pb-[70px]",
         className,
       )}
     >

@@ -33,6 +33,17 @@ const COLUMNS =
   "minmax(150px,1.3fr) minmax(130px,1.2fr) minmax(110px,.9fr) minmax(140px,1.3fr) 92px 26px";
 const MIN_WIDTH = 708;
 
+// Single source of truth for both the desktop header text and each row's
+// mobile card labels — see `DataGridCell`.
+const SERVICE_COLUMN_LABELS = [
+  "Name",
+  "Template",
+  "Created by",
+  "Last deploy",
+  "Repos",
+  "",
+] as const;
+
 // The DTO carries no createdAt, so there is nothing to order by but the name.
 const SORT_OPTIONS = [
   { value: "name", label: "Name A–Z" },
@@ -114,14 +125,7 @@ export function MicroservicesView({
             <DataGridHeader
               columns={COLUMNS}
               minWidth={MIN_WIDTH}
-              labels={[
-                "Name",
-                "Template",
-                "Created by",
-                "Last deploy",
-                "Repos",
-                "",
-              ]}
+              labels={[...SERVICE_COLUMN_LABELS]}
             />
             {rows.map((service) => {
               const deploy = service.lastDeploy
@@ -137,54 +141,80 @@ export function MicroservicesView({
                   onClick={() =>
                     router.push(`/microservices/${service._id}` as Route)
                   }
-                >
-                  <div className="min-w-0">
-                    <div className="font-display overflow-hidden text-[15px] font-semibold text-ellipsis whitespace-nowrap">
-                      {service.name}
-                    </div>
-                    <div className="font-mono text-ink-7 mt-[2px] text-[10.5px]">
-                      {service._id}
-                    </div>
-                  </div>
-
-                  <Truncate className="font-mono text-ink-3 text-xs">
-                    {service.template}
-                  </Truncate>
-
-                  <Truncate className="text-ink-2 text-[12.5px]">
-                    {userLabel(service.createdBy, users.items)}
-                  </Truncate>
-
-                  <div className="min-w-0">
-                    {deploy ? (
-                      <>
-                        {/* Status and age only: GET /api/jobs returns neither
-                            the environment nor the version. */}
-                        <div className="flex items-center gap-[7px] text-[12.5px]">
-                          <StatusBadge
-                            status={deploy.status}
-                            className="text-[11px]"
-                          />
+                  cells={[
+                    {
+                      label: SERVICE_COLUMN_LABELS[0],
+                      primary: true,
+                      content: (
+                        <div className="min-w-0">
+                          <div className="font-display overflow-hidden text-[15px] font-semibold text-ellipsis whitespace-nowrap">
+                            {service.name}
+                          </div>
+                          <div className="font-mono text-ink-7 mt-[2px] text-[10.5px]">
+                            {service._id}
+                          </div>
                         </div>
-                        <RelativeTime
-                          iso={deploy.createdAt}
-                          className="text-ink-5 mt-[3px] block text-[11.5px]"
-                        />
-                      </>
-                    ) : (
-                      <span className="text-ink-6 text-[12.5px]">
-                        never deployed
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex gap-[6px]">
-                    <RepoChip label="src" present={Boolean(service.sourceRepoUrl)} />
-                    <RepoChip label="cfg" present={Boolean(service.configRepoUrl)} />
-                  </div>
-
-                  <div className="text-ink-5 text-right text-[15px]">›</div>
-                </DataGridRow>
+                      ),
+                    },
+                    {
+                      label: SERVICE_COLUMN_LABELS[1],
+                      content: (
+                        <Truncate className="font-mono text-ink-3 text-xs">
+                          {service.template}
+                        </Truncate>
+                      ),
+                    },
+                    {
+                      label: SERVICE_COLUMN_LABELS[2],
+                      content: (
+                        <Truncate className="text-ink-2 text-[12.5px]">
+                          {userLabel(service.createdBy, users.items)}
+                        </Truncate>
+                      ),
+                    },
+                    {
+                      label: SERVICE_COLUMN_LABELS[3],
+                      content: (
+                        <div className="min-w-0">
+                          {deploy ? (
+                            <>
+                              {/* Status and age only: GET /api/jobs returns
+                                  neither the environment nor the version. */}
+                              <div className="flex items-center gap-[7px] text-[12.5px]">
+                                <StatusBadge
+                                  status={deploy.status}
+                                  className="text-[11px]"
+                                />
+                              </div>
+                              <RelativeTime
+                                iso={deploy.createdAt}
+                                className="text-ink-5 mt-[3px] block text-[11.5px]"
+                              />
+                            </>
+                          ) : (
+                            <span className="text-ink-6 text-[12.5px]">
+                              never deployed
+                            </span>
+                          )}
+                        </div>
+                      ),
+                    },
+                    {
+                      label: SERVICE_COLUMN_LABELS[4],
+                      content: (
+                        <div className="flex gap-[6px]">
+                          <RepoChip label="src" present={Boolean(service.sourceRepoUrl)} />
+                          <RepoChip label="cfg" present={Boolean(service.configRepoUrl)} />
+                        </div>
+                      ),
+                    },
+                    {
+                      label: SERVICE_COLUMN_LABELS[5],
+                      hideOnMobile: true,
+                      content: <div className="text-ink-5 text-right text-[15px]">›</div>,
+                    },
+                  ]}
+                />
               );
             })}
           </DataGrid>

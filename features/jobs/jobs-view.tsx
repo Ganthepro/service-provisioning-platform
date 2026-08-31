@@ -44,6 +44,10 @@ const COLUMNS =
   "28px 88px minmax(180px,1.6fr) 112px 62px minmax(96px,.8fr) 58px";
 const MIN_WIDTH = 696;
 
+// Single source of truth for both the desktop header text and each row's
+// mobile card labels — see `DataGridCell`.
+const JOB_COLUMN_LABELS = ["", "Type", "Service", "Status", "Build", "Created", ""] as const;
+
 /** Frozen so "nothing selected" is one identity, not a new Set per render. */
 const NO_SELECTION: ReadonlySet<string> = new Set();
 
@@ -242,12 +246,7 @@ export function JobsView({
                       : `Select all ${rows.length} jobs`
                   }
                 />,
-                "Type",
-                "Service",
-                "Status",
-                "Build",
-                "Created",
-                "",
+                ...JOB_COLUMN_LABELS.slice(1),
               ]}
             />
             {rows.map((job) => {
@@ -266,54 +265,84 @@ export function JobsView({
                     live && "bg-accent/4",
                     isSelected && "bg-accent/12",
                   )}
-                >
-                  <Checkbox
-                    checked={isSelected}
-                    onCheckedChange={() => toggle(job._id)}
-                    label={`Select the ${job.type} job for ${job.serviceName}`}
-                  />
-                  <div>
-                    <JobTypeBadge type={job.type} />
-                  </div>
-                  <div className="min-w-0">
-                    {/* The row is a div now that it holds a checkbox, so this
-                        link is what keyboard users tab to. */}
-                    <Link
-                      href={`/jobs/${job._id}` as Route}
-                      onClick={(e) => e.stopPropagation()}
-                      className="font-mono text-ink block overflow-hidden text-xs text-ellipsis whitespace-nowrap hover:underline"
-                    >
-                      {job.serviceName}
-                    </Link>
-                    <div className="font-mono text-ink-7 mt-[2px] text-[10.5px]">
-                      {job._id}
-                    </div>
-                  </div>
-                  <div>
-                    <StatusBadge status={job.status} className="text-[11px]" />
-                  </div>
-                  <div className="font-mono text-ink-3 text-[11.5px]">
-                    {buildLabel(job)}
-                  </div>
-                  <RelativeTime
-                    iso={job.createdAt}
-                    className="text-ink-4 block"
-                  />
-                  <div>
-                    {/* jobUrl only resolves once Jenkins has queued the build. */}
-                    {hasBuildNumber(job) && job.jobUrl ? (
-                      <a
-                        href={job.jobUrl}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        onClick={(e) => e.stopPropagation()}
-                        className="text-accent-soft hover:text-accent-soft-hover text-[11.5px] font-semibold"
-                      >
-                        Build ↗
-                      </a>
-                    ) : null}
-                  </div>
-                </DataGridRow>
+                  cells={[
+                    {
+                      label: JOB_COLUMN_LABELS[0],
+                      leading: true,
+                      content: (
+                        <Checkbox
+                          checked={isSelected}
+                          onCheckedChange={() => toggle(job._id)}
+                          label={`Select the ${job.type} job for ${job.serviceName}`}
+                        />
+                      ),
+                    },
+                    {
+                      label: JOB_COLUMN_LABELS[1],
+                      leading: true,
+                      content: <JobTypeBadge type={job.type} />,
+                    },
+                    {
+                      label: JOB_COLUMN_LABELS[2],
+                      primary: true,
+                      content: (
+                        <div className="min-w-0">
+                          {/* The row is a div now that it holds a checkbox,
+                              so this link is what keyboard users tab to. */}
+                          <Link
+                            href={`/jobs/${job._id}` as Route}
+                            onClick={(e) => e.stopPropagation()}
+                            className="font-mono text-ink block overflow-hidden text-xs text-ellipsis whitespace-nowrap hover:underline"
+                          >
+                            {job.serviceName}
+                          </Link>
+                          <div className="font-mono text-ink-7 mt-[2px] text-[10.5px]">
+                            {job._id}
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      label: JOB_COLUMN_LABELS[3],
+                      content: (
+                        <StatusBadge status={job.status} className="text-[11px]" />
+                      ),
+                    },
+                    {
+                      label: JOB_COLUMN_LABELS[4],
+                      content: (
+                        <div className="font-mono text-ink-3 text-[11.5px]">
+                          {buildLabel(job)}
+                        </div>
+                      ),
+                    },
+                    {
+                      label: JOB_COLUMN_LABELS[5],
+                      content: (
+                        <RelativeTime
+                          iso={job.createdAt}
+                          className="text-ink-4 block"
+                        />
+                      ),
+                    },
+                    {
+                      label: JOB_COLUMN_LABELS[6],
+                      // jobUrl only resolves once Jenkins has queued the build.
+                      content:
+                        hasBuildNumber(job) && job.jobUrl ? (
+                          <a
+                            href={job.jobUrl}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-accent-soft hover:text-accent-soft-hover text-[11.5px] font-semibold"
+                          >
+                            Build ↗
+                          </a>
+                        ) : null,
+                    },
+                  ]}
+                />
               );
             })}
           </DataGrid>

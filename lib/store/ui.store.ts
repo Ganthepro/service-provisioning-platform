@@ -41,6 +41,12 @@ interface UiState {
 
   toast: string | null;
   notify: (message: string) => void;
+
+  /** The off-canvas sidebar drawer shown below the `md` breakpoint. */
+  sidebarOpen: boolean;
+  openSidebar: () => void;
+  closeSidebar: () => void;
+  toggleSidebar: () => void;
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -56,6 +62,11 @@ export const useUiStore = create<UiState>()((set) => ({
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => set({ toast: null }), TOAST_VISIBLE_MS);
   },
+
+  sidebarOpen: false,
+  openSidebar: () => set({ sidebarOpen: true }),
+  closeSidebar: () => set({ sidebarOpen: false }),
+  toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
 }));
 
 /** Imperative access for non-React callers (mutation handlers, channels). */
