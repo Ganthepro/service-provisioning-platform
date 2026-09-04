@@ -257,6 +257,7 @@ export interface Pod {
   restarts: number;
   ready: string;
   images: string[];
+  serviceName: string;
   nodeName?: string;
   podIP?: string;
   startedAt?: string;

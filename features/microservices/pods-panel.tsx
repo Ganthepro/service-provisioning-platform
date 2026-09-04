@@ -75,7 +75,7 @@ export function PodsPanel({ serviceName }: { serviceName: string }) {
       ) : pods.items.length === 0 ? (
         <EmptyState
           title="No pods found"
-          body={`No pods found for "${serviceName}-${namespace}" in ${namespace}.`}
+          body={`No pods found for "${serviceName}" in ${namespace}.`}
         />
       ) : (
         <>
@@ -83,7 +83,7 @@ export function PodsPanel({ serviceName }: { serviceName: string }) {
           <PodRows
             pods={pods.items}
             onViewLogs={(pod) =>
-              setLogTarget({ podName: pod.name, containerName: `${serviceName}-${namespace}` })
+              setLogTarget({ podName: pod.name, containerName: `${serviceName}` })
             }
           />
         </>

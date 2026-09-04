@@ -67,22 +67,3 @@ export function hasBuildNumber(job: Pick<JobSummary, "buildNumber">): boolean {
 export function buildLabel(job: Pick<JobSummary, "buildNumber">): string {
   return hasBuildNumber(job) ? `#${job.buildNumber}` : ABSENT;
 }
-
-/**
- * Best-guess service name from a pod name, using the deploy convention
- * observed against the live API: `${serviceName}-primary-<replicaset-hash>-<pod-suffix>`.
- * `Pod` carries no service field (see `docs/api-notes.md`), so this is a
- * heuristic default for the log dialog's free-text container field, not a
- * guarantee — the field lets an operator override it if the guess is wrong.
- *
- *   service-provisioning-platform-api-primary-5b674665f4-t6h9s
- *     -> service-provisioning-platform-api
- *   service-provisioning-platform-primary-6b7585db89-w69r4
- *     -> service-provisioning-platform
- *   some-unrelated-pod-name (no match) -> unchanged
- */
-const POD_NAME_SUFFIX_PATTERN = /-primary-[0-9a-z]+-[0-9a-z]+$/;
-
-export function guessServiceName(podName: string): string {
-  return podName.replace(POD_NAME_SUFFIX_PATTERN, "") || podName;
-}

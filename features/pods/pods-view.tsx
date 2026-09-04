@@ -8,7 +8,6 @@ import { EmptyState, ErrorState, ListSkeleton } from "@/components/ui/states";
 import type { Environment } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { ENVIRONMENTS, environmentColor } from "@/lib/design/environment";
-import { guessServiceName } from "@/lib/format";
 import { useAllPods } from "@/lib/hooks/use-all-pods";
 import { PodLogDialog } from "@/features/microservices/pod-log-dialog";
 import type { PodFilters } from "@/lib/search-params";
@@ -109,7 +108,7 @@ export function PodsView({ filters }: { filters: PodFilters }) {
               onViewLogs={(pod) =>
                 setLogTarget({
                   podName: pod.name,
-                  containerName: guessServiceName(pod.name),
+                  containerName: pod.serviceName,
                 })
               }
             />
